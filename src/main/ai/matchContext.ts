@@ -156,6 +156,8 @@ export interface GlobalMatchContext {
   enemyShieldThreat: number
   enemyArmorStackers: number
   enemyMrStackers: number
+  relevantResistance: boolean
+  penetrationFrontlines: string[]
   enemyCritThreats: number
   builtTankCount: number
   builtSupportCount: number
@@ -188,7 +190,7 @@ export function analyzeMatchContext(
     return true
   })
 
-  const pickedMetas = state.pickedAugmentIds
+  const pickedMetas = [...new Set(state.pickedAugmentIds)]
     .map((id) => bundle.augments[id])
     .filter((x): x is AugmentMeta => Boolean(x))
 
@@ -200,6 +202,22 @@ export function analyzeMatchContext(
   const enemyShieldThreat = team.enemies.filter((p) => p.isShielder).length
   const enemyArmorStackers = team.enemies.filter((p) => p.armorStacker).length
   const enemyMrStackers = team.enemies.filter((p) => p.mrStacker).length
+  // One defensive purchase may classify a carry as a tank. Do not treat MR alone as armor (or vice versa).
+  const penetrationFrontlines = team.enemies
+    .filter(
+      (p) =>
+        p.style === 'TANK' &&
+        (bundle.heroes[p.heroId]?.roles.includes('tank') ||
+          (route.style === 'AP' ? !p.armorStacker || p.mrStacker : !p.mrStacker || p.armorStacker))
+    )
+    .map((p) => p.name)
+  const relevantResistance =
+    route.style === 'AP'
+      ? enemyMrStackers >= (allyApCount >= 3 ? 1 : 2) ||
+        team.enemies.some((p) => p.mrFromItems >= 90)
+      : route.style.startsWith('AD_') &&
+        (enemyArmorStackers >= (allyAdCount >= 3 ? 1 : 2) ||
+          team.enemies.some((p) => p.armorFromItems >= 100))
   const enemyCritThreats = team.enemies.filter((p) => p.isCrit).length
   const fedBoss =
     [...state.enemyPlayers]
@@ -224,7 +242,11 @@ export function analyzeMatchContext(
     heavyPokeLobby: tempo.heavyPokeLobby,
     enemyAdRatio: 1 - team.magicShare,
     enemyApRatio: team.magicShare,
-    damageEstimateBasis: '英雄物法占比先验 + 实时装备金币估算，非实测伤害',
+    damageEstimateBasis: team.enemies.some(
+      (enemy) => bundle.heroCombatProfiles?.[enemy.heroId]?.observedCombat
+    )
+      ? '参考 ARAMKit 英雄场均物理和魔法伤害，结合本局装备估算，排除真伤'
+      : '英雄物法占比先验 + 实时装备金币估算，非实测伤害',
     enemyTankCount: team.enemies.filter((p) => p.style === 'TANK').length,
     enemyHealThreat: team.enemies.filter((p) => p.isHealer).length,
     enemyDiveThreat: team.enemies.filter((p) => p.isDive).length,
@@ -272,6 +294,8 @@ export function analyzeMatchContext(
     otherAllies,
     enemies,
     pickedMetas,
+    relevantResistance,
+    penetrationFrontlines,
     threatRadar,
     fedBoss,
     fedBossHero,

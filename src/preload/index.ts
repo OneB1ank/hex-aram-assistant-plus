@@ -1,5 +1,7 @@
+import type { PurchaseCatalog } from '@shared/mayhem'
 import type { ItemRecipe } from '../shared/seedExtensions'
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
+import type { HistoryAction, HistoryView } from '@shared/personalHistory'
 import type { CnStatsFlushResult, CnStatsStatus } from '@shared/cnStatsTypes'
 import type {
   DiagnosticReportActionResult,
@@ -42,6 +44,7 @@ export interface HexBuddyApi {
   flushDiagnosticReports: () => Promise<DiagnosticReportActionResult>
   clearDiagnosticReports: () => Promise<DiagnosticReportActionResult>
   flushCnStats: () => Promise<CnStatsFlushResult>
+  personalHistory: (action: HistoryAction) => Promise<HistoryView>
   getCnStatsStatus: () => Promise<CnStatsStatus>
   clearCnStatsContribution: () => Promise<CnStatsStatus>
   getBootstrap: () => Promise<{
@@ -65,6 +68,7 @@ export interface HexBuddyApi {
   }>
   releaseRendererCache: () => void
   getHeroGuide: (heroId: string) => Promise<HeroDetailGuide | null>
+  getHeroPurchases: (heroId: string, augmentId: string | null) => Promise<PurchaseCatalog | null>
   getAugmentReverse: (augmentId: string) => Promise<AugmentReverseDetail | null>
   getBenchSuggestions: (
     myHeroId: string | null,
@@ -106,6 +110,11 @@ export interface HexBuddyApi {
   reportChampSelectHudDiagnostics: (diagnostics: ChampSelectHudDiagnostics) => void
   setArchetype: (archetypeId: string | null) => Promise<GameLiveState>
   pickSimulatorAugment: (augmentId: string, offerId: string) => Promise<GameLiveState>
+  setRerollBudget: (
+    offerId: string,
+    remaining: number | null,
+    upgradeFirst?: boolean
+  ) => Promise<boolean>
   rerollSimSlot: (slotIndex: AugmentOfferSlotIndex) => Promise<GameLiveState>
   updateSimulatorState: (payload: {
     pickedAugmentIds?: string[]
@@ -196,6 +205,7 @@ const api: HexBuddyApi = {
   flushDiagnosticReports: () => ipcRenderer.invoke('diagnostics:flush'),
   clearDiagnosticReports: () => ipcRenderer.invoke('diagnostics:clear'),
   flushCnStats: () => ipcRenderer.invoke('cn-stats:flush-now'),
+  personalHistory: (action) => ipcRenderer.invoke('history:local', action),
   getCnStatsStatus: () => ipcRenderer.invoke('cn-stats:get-status'),
   clearCnStatsContribution: () => ipcRenderer.invoke('cn-stats:clear'),
   getBootstrap: () => ipcRenderer.invoke('data:get-bootstrap'),
@@ -208,6 +218,8 @@ const api: HexBuddyApi = {
     }
   },
   getHeroGuide: (heroId) => ipcRenderer.invoke('data:get-hero-guide', heroId),
+  getHeroPurchases: (heroId, augmentId) =>
+    ipcRenderer.invoke('data:get-hero-purchases', heroId, augmentId),
   getAugmentReverse: (augmentId) => ipcRenderer.invoke('data:get-augment-reverse', augmentId),
   getBenchSuggestions: (myHeroId, allyIds, benchIds) =>
     ipcRenderer.invoke('data:get-bench-suggestions', myHeroId, allyIds, benchIds),
@@ -236,6 +248,10 @@ const api: HexBuddyApi = {
   setArchetype: (archetypeId) => ipcRenderer.invoke('game:set-archetype', archetypeId),
   pickSimulatorAugment: (augmentId, offerId) =>
     ipcRenderer.invoke('game:pick-simulator-augment', augmentId, offerId),
+  setRerollBudget: (offerId, remaining, upgradeFirst) =>
+    upgradeFirst === undefined
+      ? ipcRenderer.invoke('game:reroll-budget', offerId, remaining)
+      : ipcRenderer.invoke('game:reroll-budget', offerId, remaining, upgradeFirst),
   rerollSimSlot: (slotIndex) => ipcRenderer.invoke('game:reroll-sim-slot', slotIndex),
   updateSimulatorState: (payload) => ipcRenderer.invoke('game:update-simulator', payload),
   captureScreenOcr: () => ipcRenderer.invoke('ocr:capture-screen'),

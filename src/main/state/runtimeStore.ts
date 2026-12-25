@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promi
 import { uptime } from 'node:os'
 import { dirname, join } from 'node:path'
 import { app, type BrowserWindow, session, type Tray } from 'electron'
+import { withMayhemDescriptions } from '@shared/mayhemPatch'
 import { DEFAULT_CN_STATS_ENDPOINT } from '@shared/cnStatsEndpoint'
 import {
   DEFAULT_APP_SETTINGS,
@@ -23,6 +24,7 @@ import type {
   WindowBoundsRect
 } from '@shared/types'
 import { DataSyncService } from '../data/syncService'
+import { PersonalHistory } from '../data/personalHistory'
 import { CnStatsCollector } from '../data/cnStatsCollector'
 import { DiagnosticReportService } from '../diagnostics/diagnosticReportService'
 import {
@@ -144,6 +146,20 @@ export const experimentalController = new ExperimentalAutomationController({
   }
 })
 
+export const personalHistory = new PersonalHistory({
+  path: () => join(app.getPath('userData'), 'personal-history.json'),
+  save: writeConfigAtomically,
+  read: (creds, path) => lcuReadOnlyGet(creds, path, 5000),
+  blocked: () =>
+    runtime.isQuitting ||
+    isInActiveMatchOrChampSelect() ||
+    runtime.latestLive?.inGame === true ||
+    runtime.latestLcu?.inChampSelect === true ||
+    (process.platform === 'win32' && hasActiveGameWindow()),
+  heroName: (id) => syncService.getBundle().heroes[id]?.name ?? id,
+  log: () => logDiag('HISTORY', 'Local history operation failed')
+})
+
 export const cnStatsCollector = new CnStatsCollector({
   statePath: () => join(app.getPath('userData'), 'cn-stats-state.json'),
   preferences: () => runtime.currentPrefs,
@@ -193,7 +209,7 @@ export const diagnosticReports = new DiagnosticReportService({
 })
 
 export async function initCnStats(): Promise<void> {
-  await cnStatsCollector.init()
+  await Promise.all([cnStatsCollector.init(), personalHistory.init()])
   syncService.configureCnStats({
     directory: app.getPath('userData'),
     preferences: () => runtime.currentPrefs,
@@ -395,7 +411,7 @@ export function buildSlimHudCatalogs(bundle: SeedBundle): {
 }
 
 export function broadcastCatalogUpdated(): void {
-  const bundle = syncService.getBundle()
+  const bundle = withMayhemDescriptions(syncService.getBundle())
   const mainWin = runtime.mainWindow
   if (mainWin && !mainWin.isDestroyed() && !mainWin.webContents.isDestroyed()) {
     try {

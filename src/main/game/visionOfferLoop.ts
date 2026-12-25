@@ -197,7 +197,8 @@ function currentOfferRerolledAt(now: number): number {
 function publishOffer(
   ids: string[],
   slots: typeof runtime.gameState.cardSlots,
-  totalSlots: 2 | 3 | 4
+  totalSlots: 2 | 3 | 4,
+  replacedSlots: readonly number[] = []
 ): void {
   const milestone = getAugmentSelection(runtime.gameState).milestone
   const retraction = retractOverlappingAutoPick(
@@ -212,7 +213,7 @@ function publishOffer(
     runtime.pickTracker = { ...runtime.pickTracker, lastAutoInferredPick: undefined }
   }
   runtime.gameState = {
-    ...observeAugmentOffer(runtime.gameState, ids, slots),
+    ...observeAugmentOffer(runtime.gameState, ids, slots, undefined, replacedSlots),
     offerTotalSlots: totalSlots,
     unrecognizedCardSlots: findMissingOfferSlots(totalSlots, slots)
   }
@@ -284,7 +285,8 @@ export function handleCurrentOffer(
       publishOffer(
         nextSlots.map((slot) => slot.augmentId),
         nextSlots,
-        totalSlots
+        totalSlots,
+        [...replacedSlots]
       )
       runtime.midGameRecovery = clearPartialOfferHold(runtime.midGameRecovery)
       runtime.emptyOfferScans = 0

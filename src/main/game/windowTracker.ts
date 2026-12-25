@@ -125,8 +125,17 @@ export function getActiveLeagueWindow(
 
   try {
     const gameHwnd = api.FindWindowW('RiotWindowClass', null)
-    const clientHwnd = findMainLeagueClientWindow(api)
     const gameAddr = hwndAddr(gameHwnd)
+    const gameVisible =
+      gameAddr !== 0n && api.IsWindowVisible(gameHwnd) !== 0 && api.IsIconic(gameHwnd) === 0
+    const fgHwnd = api.GetForegroundWindow()
+    const fgAddr = hwndAddr(fgHwnd)
+    // A focused game is already the target. Avoid enumerating and inspecting
+    // every client window on both the HUD and OCR paths in this common case.
+    const clientHwnd =
+      preferredKind === 'game' && gameVisible && fgAddr === gameAddr
+        ? null
+        : findMainLeagueClientWindow(api)
     const clientAddr = hwndAddr(clientHwnd)
     const clientRect = { left: 0, top: 0, right: 0, bottom: 0 }
     const clientHasUsableCanvas =
@@ -145,11 +154,7 @@ export function getActiveLeagueWindow(
       target = clientHwnd
       targetAddr = clientAddr
       kind = 'client'
-    } else if (
-      gameAddr !== 0n &&
-      api.IsWindowVisible(gameHwnd) !== 0 &&
-      api.IsIconic(gameHwnd) === 0
-    ) {
+    } else if (gameVisible) {
       target = gameHwnd
       targetAddr = gameAddr
       kind = 'game'
@@ -183,8 +188,6 @@ export function getActiveLeagueWindow(
       return null
     }
 
-    const fgHwnd = api.GetForegroundWindow()
-    const fgAddr = hwndAddr(fgHwnd)
     let isForeground =
       fgAddr !== 0n && (fgAddr === targetAddr || fgAddr === gameAddr || fgAddr === clientAddr)
     let foregroundExeName: string | undefined

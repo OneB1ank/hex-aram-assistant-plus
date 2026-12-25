@@ -1,5 +1,5 @@
 import type { ItemRecipe } from '@shared/seedExtensions'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   AppSettings,
   AppUpdateState,
@@ -20,6 +20,9 @@ export function useWorkspaceBootstrap() {
   const [items, setItems] = useState<Record<string, ItemMeta>>({})
   const [itemRecipes, setItemRecipes] = useState<Record<string, ItemRecipe>>({})
   const [catalogRevision, setCatalogRevision] = useState(0)
+  const [bootstrapAttempt, setBootstrapAttempt] = useState(0)
+  const [bootstrapFailed, setBootstrapFailed] = useState(false)
+  const [guideFailed, setGuideFailed] = useState(false)
   const [gameState, setGameState] = useState<GameLiveState | null>(null)
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const [prefs, setPrefs] = useState<UserPreferences | null>(null)
@@ -33,7 +36,7 @@ export function useWorkspaceBootstrap() {
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const syncSeqRef = useRef(0)
 
-  const showNotice = (msg: string): void => {
+  const showNotice = useCallback((msg: string): void => {
     if (toastTimer.current) {
       clearTimeout(toastTimer.current)
       toastTimer.current = null
@@ -43,7 +46,7 @@ export function useWorkspaceBootstrap() {
       toastTimer.current = null
       setToast((prev) => (prev === msg ? null : prev))
     }, 3200)
-  }
+  }, [])
 
   useEffect(
     () => () => {
@@ -52,11 +55,8 @@ export function useWorkspaceBootstrap() {
     []
   )
 
-  useEffect(() => {
-    let mounted = true
-    const updated = { catalog: false, game: false, prefs: false, settings: false, updater: false }
-    let shortcutRequest = 0
-    const applyCatalog = (catalog: {
+  const applyCatalog = useCallback(
+    (catalog: {
       meta: DatasetMetadata
       heroes: Record<string, HeroMeta>
       augments: Record<string, AugmentMeta>
@@ -70,13 +70,22 @@ export function useWorkspaceBootstrap() {
       setItemRecipes(catalog.itemRecipes ?? {})
       setSelectedHeroId(
         (previous) =>
-          previous ||
+          (previous && Object.hasOwn(catalog.heroes, previous) ? previous : null) ||
           Object.values(catalog.heroes).sort(
             (left, right) => right.smoothedWinRate - left.smoothedWinRate
           )[0]?.id ||
           null
       )
-    }
+    },
+    []
+  )
+
+  useEffect(() => {
+    setBootstrapFailed(false)
+    let mounted = true
+    const updated = { catalog: false, game: false, prefs: false, settings: false, updater: false }
+    let shortcutRequest = 0
+
     window.hexbuddy
       .getBootstrap()
       .then((boot) => {
@@ -91,7 +100,7 @@ export function useWorkspaceBootstrap() {
         if (!updated.updater) setUpdateState(boot.updateState)
       })
       .catch(() => {
-        if (mounted) showNotice('初始化数据加载失败，请重启软件重试')
+        if (mounted) setBootstrapFailed(true)
       })
 
     const unsubGame = window.hexbuddy.onGameStateUpdated((nextState) => {
@@ -136,19 +145,22 @@ export function useWorkspaceBootstrap() {
       unsubUpdater()
       unsubCatalog()
     }
-  }, [])
+  }, [bootstrapAttempt, applyCatalog])
 
   useEffect(() => {
+    setHeroGuide(null)
+    setGuideFailed(false)
     if (!selectedHeroId) return
     let current = true
-    setHeroGuide(null)
     window.hexbuddy
       .getHeroGuide(selectedHeroId)
       .then((guide) => {
-        if (current) setHeroGuide(guide)
+        if (!current) return
+        if (guide?.hero.id === selectedHeroId) setHeroGuide(guide)
+        else setGuideFailed(true)
       })
       .catch(() => {
-        if (current) showNotice('攻略读取失败，请重新选择英雄后重试')
+        if (current) setGuideFailed(true)
       })
     return () => {
       current = false
@@ -161,11 +173,7 @@ export function useWorkspaceBootstrap() {
     try {
       const res = await window.hexbuddy.syncNow(false)
       if (seq !== syncSeqRef.current) return
-      setMeta(res.meta)
-      setHeroes(res.heroes)
-      setAugments(res.augments)
-      setItems(res.items)
-      setItemRecipes(res.itemRecipes ?? {})
+      applyCatalog(res)
       setCatalogRevision((revision) => revision + 1)
       showNotice(res.message)
     } catch (err) {
@@ -184,27 +192,26 @@ export function useWorkspaceBootstrap() {
     items: Record<string, ItemMeta>
     itemRecipes?: Record<string, ItemRecipe>
   }): void => {
-    setMeta(payload.meta)
-    setHeroes(payload.heroes)
-    setAugments(payload.augments)
-    setItems(payload.items)
-    setItemRecipes(payload.itemRecipes ?? {})
+    applyCatalog(payload)
     setCatalogRevision((revision) => revision + 1)
   }
 
-  const handleToggleFavoriteHero = async (hid: string): Promise<void> => {
-    if (!prefs) return
-    const exists = prefs.favoriteHeroIds.includes(hid)
-    const next = exists
-      ? prefs.favoriteHeroIds.filter((x) => x !== hid)
-      : [...prefs.favoriteHeroIds, hid]
-    try {
-      const updated = await window.hexbuddy.savePrefs({ favoriteHeroIds: next })
-      setPrefs(updated)
-    } catch {
-      showNotice('保存收藏失败，请重试')
-    }
-  }
+  const handleToggleFavoriteHero = useCallback(
+    async (hid: string): Promise<void> => {
+      if (!prefs) return
+      const exists = prefs.favoriteHeroIds.includes(hid)
+      const next = exists
+        ? prefs.favoriteHeroIds.filter((x) => x !== hid)
+        : [...prefs.favoriteHeroIds, hid]
+      try {
+        const updated = await window.hexbuddy.savePrefs({ favoriteHeroIds: next })
+        setPrefs(updated)
+      } catch {
+        showNotice('保存收藏失败，请重试')
+      }
+    },
+    [prefs, showNotice]
+  )
 
   return {
     meta,
@@ -224,6 +231,10 @@ export function useWorkspaceBootstrap() {
     selectedHeroId,
     setSelectedHeroId,
     heroGuide,
+    guideFailed,
+    retryGuide: () => setCatalogRevision((revision) => revision + 1),
+    bootstrapFailed,
+    retryBootstrap: () => setBootstrapAttempt((attempt) => attempt + 1),
     syncing,
     toast,
     showNotice,

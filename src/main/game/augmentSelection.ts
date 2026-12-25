@@ -24,20 +24,94 @@ export function observeAugmentOffer(
   state: GameLiveState,
   candidateIds: string[],
   cardSlots: CardSlotAnchor[],
-  timing?: { now: number; sequence: number }
+  timing?: { now: number; sequence: number },
+  replacedSlots: readonly number[] = []
 ): GameLiveState {
   const previous = getAugmentSelection(state)
   const sameOffer =
-    previous.phase !== 'confirmed' && previous.candidateIds.join(',') === candidateIds.join(',')
+    previous.phase !== 'confirmed' &&
+    previous.milestone === augmentMilestone(state.currentLevel) &&
+    previous.candidateIds.join(',') === candidateIds.join(',')
   const selection = sameOffer
     ? previous
     : unobservedSelection(state.currentLevel, timing?.now, timing?.sequence)
+  const sameRound = previous.phase !== 'confirmed' && previous.milestone === selection.milestone
+  const carried = sameRound ? previous.rerolls : undefined
+  const spent = new Set(sameRound ? previous.spentSlots : [])
+  const seen = new Set(state.seenAugmentIds)
+  let changed = 0
+  if (sameRound && previous.phase === 'offered') {
+    for (const index of replacedSlots) {
+      if (!Number.isInteger(index) || index < 0 || index > 3 || spent.has(index)) continue
+      const before = state.cardSlots.find((slot) => slot.slotIndex === index)
+      const after = cardSlots.find((slot) => slot.slotIndex === index)
+      if (
+        !before ||
+        !after ||
+        before.augmentId === after.augmentId ||
+        !previous.candidateIds.includes(before.augmentId) ||
+        previous.candidateIds.includes(after.augmentId) ||
+        !candidateIds.includes(after.augmentId)
+      )
+        continue
+      spent.add(index)
+      seen.add(before.augmentId)
+      changed++
+    }
+  }
+  const rerolls = changed
+    ? {
+        observed: (carried?.observed ?? 0) + changed,
+        remaining:
+          carried?.remaining === undefined || changed > carried.remaining
+            ? undefined
+            : carried.remaining - changed
+      }
+    : carried
   return {
     ...state,
     candidateAugmentIds: candidateIds,
     cardSlots,
     pendingAugmentConfirmation: sameOffer ? state.pendingAugmentConfirmation : undefined,
-    augmentSelection: { ...selection, phase: 'offered', candidateIds: [...candidateIds] }
+    seenAugmentIds: changed ? [...seen] : state.seenAugmentIds,
+    augmentSelection: {
+      ...selection,
+      rerolls,
+      spentSlots: spent.size ? [...spent] : undefined,
+      phase: 'offered',
+      candidateIds: [...candidateIds]
+    }
+  }
+}
+
+export function setRerollBudget(
+  state: GameLiveState,
+  offerId: unknown,
+  remaining: unknown,
+  upgradeFirst?: unknown
+): GameLiveState {
+  const selection = getAugmentSelection(state)
+  if (
+    selection.phase !== 'offered' ||
+    (upgradeFirst !== undefined && typeof upgradeFirst !== 'boolean') ||
+    offerId !== selection.offerId ||
+    (remaining !== null &&
+      (typeof remaining !== 'number' ||
+        !Number.isInteger(remaining) ||
+        remaining < 0 ||
+        remaining > 9))
+  )
+    return state
+  return {
+    ...state,
+    upgradeFirstReroll: typeof upgradeFirst === 'boolean' ? upgradeFirst : state.upgradeFirstReroll,
+    augmentSelection: {
+      ...selection,
+      rerolls: {
+        observed: selection.rerolls?.observed ?? 0,
+        remaining: remaining ?? undefined
+      }
+    }
   }
 }
 
@@ -66,6 +140,12 @@ export function confirmAugmentChoice(
   if (state.pickedAugmentIds.length >= 6) throw new Error('已选记录已满，请先校正记录')
   return {
     ...state,
+    seenAugmentIds: [
+      ...new Set([
+        ...(state.seenAugmentIds ?? []),
+        ...(selection.candidateIds.includes(augmentId) ? selection.candidateIds : [])
+      ])
+    ],
     pickedAugmentIds: [...state.pickedAugmentIds, augmentId],
     pickedAugments: [
       ...(state.pickedAugments ?? []),

@@ -1,7 +1,7 @@
 import type { HeroDetailGuide, HeroMeta, SeedBundle } from '@shared/types'
 import type { ArchetypeOption } from '@shared/tacticalTypes'
 import { availableBuildStyles, routeId, routeItems, ROUTE_LABELS } from './buildProfiles'
-import { canRecommendItem } from './itemConstraints'
+import { createItemEligibility } from './itemConstraints'
 import { effectiveBuildPathStyle, isDerivedBuildPath } from './heroItemPool'
 
 export function buildRouteOptions(
@@ -11,10 +11,11 @@ export function buildRouteOptions(
 ): ArchetypeOption[] {
   if (!hero) return []
   const state = { myHeroId: hero.id, currentItemIds: [], pickedAugmentIds: [] }
+  const eligible = createItemEligibility(bundle, state)
   const legal = (id: string, planned: string[] = []) =>
     bundle.items[id]?.totalGold >= 2000 &&
     !bundle.items[id].types.includes('Boots') &&
-    canRecommendItem(bundle, state, id, planned)
+    eligible(id, planned)
   const paths = bundle.heroBuildPaths?.[hero.id] ?? []
   const styles = availableBuildStyles(hero, bundle).filter((style) =>
     paths.some(

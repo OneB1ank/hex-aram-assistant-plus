@@ -103,35 +103,46 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
     >
       {/* Workspace tabs and global search. */}
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
-        <div
-          title={
-            gameState.connectionMode === 'disconnected'
-              ? '待命监听中（零后台轮询损耗）'
-              : restriction || `已连接：${gameState.connectionMode}`
-          }
-          className={`size-2 shrink-0 rounded-full ring-2 ring-offset-1 ring-offset-[#080e1a] ${
-            gameState.connectionMode === 'disconnected'
-              ? 'bg-primary/80 ring-primary/20'
-              : restriction
-                ? 'bg-amber-400 ring-amber-400/25'
-                : 'bg-accent ring-accent/30 shadow-[0_0_8px_#12d8c8]'
-          }`}
-        />
-
-        <div className="app-no-drag shrink-0">
+        <div className="hb-brand">
+          <svg viewBox="0 0 32 32" width="31" height="31" fill="none" aria-hidden>
+            <path d="M16 1.75 28.4 9v14L16 30.25 3.6 23V9Z" stroke="currentColor" strokeWidth="2" />
+            <path
+              d="M9.2 9.3l4.2 2.5v3.3l5.2-3v-4l4.2-2.4V21l-4.2 2.5v-6.7l-5.2 3v5L9.2 22Z"
+              fill="currentColor"
+            />
+          </svg>
+          <b>
+            Hex<span>Buddy</span>
+          </b>
+          <div
+            title={
+              gameState.connectionMode === 'disconnected'
+                ? '等待客户端连接'
+                : restriction || `已连接：${gameState.connectionMode}`
+            }
+            className={`size-2 shrink-0 rounded-full ring-2 ring-offset-1 ring-offset-[#080e1a] ${
+              gameState.connectionMode === 'disconnected'
+                ? 'bg-primary/80 ring-primary/20'
+                : restriction
+                  ? 'bg-amber-400 ring-amber-400/25'
+                  : 'bg-accent ring-accent/30 shadow-[0_0_8px_#12d8c8]'
+            }`}
+          />
+        </div>
+        <div className="app-no-drag shrink-0 hb-main-tabs">
           <Tabs value={mainView} onValueChange={(val) => onChangeMainView(val as MainViewTab)}>
             <TabsList>
               <TabsTrigger value="heroes" title="英雄攻略图鉴" aria-label="英雄攻略图鉴">
                 <Compass />
-                <span className="titlebar-tab-label">英雄攻略图鉴</span>
+                <span className="titlebar-tab-label">英雄攻略</span>
               </TabsTrigger>
               <TabsTrigger value="augments" title="海克斯百科反查" aria-label="海克斯百科反查">
                 <BookMarked />
-                <span className="titlebar-tab-label">海克斯百科反查</span>
+                <span className="titlebar-tab-label">强化百科</span>
               </TabsTrigger>
               <TabsTrigger value="settings" title="助手设置" aria-label="助手设置">
                 <Settings />
-                <span className="titlebar-tab-label">助手设置</span>
+                <span className="titlebar-tab-label">设置</span>
                 {updateState?.hasUpdate && (
                   <span className="size-1.5 rounded-full bg-accent shadow-[0_0_6px_#12d8c8]" />
                 )}
@@ -165,7 +176,7 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
 
       {/* Right: Action Buttons + Custom Frameless Window Controls on Windows/Linux */}
       <div className="app-no-drag flex shrink-0 items-center h-full">
-        <div className="flex items-center gap-1.5 pr-2">
+        <div className="hb-title-actions flex items-center gap-1.5 pr-2">
           {(gameState.connectionMode === 'lcu-champ-select' ||
             gameState.connectionMode === 'disconnected') &&
             onRefreshChampSelectHud && (

@@ -1,3 +1,4 @@
+import { spellName } from '@shared/spellNames'
 import type {
   AugmentHeroFit,
   AugmentPivotBuild,
@@ -25,19 +26,6 @@ function hasValidCounts(games: number, wins: number): boolean {
     wins >= 0 &&
     wins <= games
   )
-}
-
-const SPELL_NAMES: Record<string, string> = {
-  '1': '净化',
-  '3': '虚弱',
-  '4': '闪现',
-  '6': '疾跑',
-  '7': '治疗',
-  '11': '惩戒',
-  '13': '清晰术',
-  '14': '引燃',
-  '21': '屏障',
-  '32': '雪球'
 }
 
 export function classifyAugmentVerdict(
@@ -68,22 +56,28 @@ export function classifyAugmentVerdict(
   return { verdict: 'B', label: 'B 过渡备选' }
 }
 
-const heroGuideCache = new WeakMap<SeedBundle, Map<string, HeroDetailGuide | null>>()
+// High-skill and older snapshots share one bundle across all champions.
+// Keep the current champion hot without retaining every guide the user has browsed.
+const GUIDE_LIMIT = 8
+const heroGuideCache = new WeakMap<SeedBundle, Map<string, HeroDetailGuide>>()
 
 export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDetailGuide | null {
+  if (!Object.hasOwn(bundle.heroes, heroId)) return null
+  const hero = bundle.heroes[heroId]
+  if (!hero) return null
   let byHero = heroGuideCache.get(bundle)
   if (!byHero) {
-    byHero = new Map<string, HeroDetailGuide | null>()
+    byHero = new Map()
     heroGuideCache.set(bundle, byHero)
   }
-  if (byHero.has(heroId)) {
-    return byHero.get(heroId) ?? null
-  }
-
-  const hero = bundle.heroes[heroId]
-  if (!hero) {
-    byHero.set(heroId, null)
-    return null
+  const cached = byHero.get(heroId)
+  if (cached) {
+    // Most Mayhem views are per champion and never need to reorder their one entry.
+    if (byHero.size > 1) {
+      byHero.delete(heroId)
+      byHero.set(heroId, cached)
+    }
+    return cached
   }
 
   const rawRows = bundle.heroAugments[heroId] || []
@@ -180,7 +174,7 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
       ids.length === 2 && ids.every((part) => /^[1-9]\d{0,6}$/.test(part))
         ? [...ids].sort((a, b) => Number(a) - Number(b)).join('+')
         : combo
-    const label = ids.map((id) => SPELL_NAMES[id] || `技能${id}`).join(' + ')
+    const label = ids.map(spellName).join(' + ')
     const calibratedWr = cnRate(
       bundle,
       `spell:${heroId}:${normalizedKey}`,
@@ -233,6 +227,10 @@ export function buildHeroDetailGuide(bundle: SeedBundle, heroId: string): HeroDe
     archetypes,
     referenceBootIds: referenceBootIds.length ? referenceBootIds : undefined
   }
+  if (byHero.size >= GUIDE_LIMIT) {
+    const oldest = byHero.keys().next().value
+    if (oldest !== undefined) byHero.delete(oldest)
+  }
   byHero.set(heroId, result)
   return result
 }
@@ -241,6 +239,7 @@ export function buildAugmentReverseDetail(
   bundle: SeedBundle,
   augmentId: string
 ): AugmentReverseDetail | null {
+  if (typeof augmentId !== 'string' || !Object.hasOwn(bundle.augments, augmentId)) return null
   const augment = bundle.augments[augmentId]
   if (!augment) return null
 
@@ -294,6 +293,7 @@ export function buildAugmentReverseDetail(
     avgWinRate: totalGames > 0 ? Number((totalWins / totalGames).toFixed(4)) : null,
     totalPickGames: totalGames,
     bestHeroes,
-    trapHeroes
+    trapHeroes,
+    allHeroes: fits
   }
 }

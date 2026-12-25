@@ -13,6 +13,8 @@ export interface HeroTeamCapability {
   isAd: boolean
   isAp: boolean
   isWaveclearOrRange: boolean
+  isSustained: boolean
+  canProtect: boolean
 }
 
 export interface AllyTeamGapReport {
@@ -34,6 +36,38 @@ export interface BenchHeroGapEvaluation {
   reasons: string[]
 }
 
+// Role hints cover continuous damage and direct ally protection, never personal sustain.
+const REPEAT_DAMAGE = new Set([
+  '11',
+  '13',
+  '23',
+  '24',
+  '30',
+  '34',
+  '48',
+  '69',
+  '90',
+  '157',
+  '200',
+  '268',
+  '777',
+  '887'
+])
+const ALLY_PROTECTION = new Set([
+  '26',
+  '43',
+  '61',
+  '78',
+  '89',
+  '98',
+  '117',
+  '147',
+  '201',
+  '223',
+  '235',
+  '412',
+  '497'
+])
 const GAP_PRIORITY: AllyTeamGapKind[] = ['frontline', 'engage', 'ad', 'ap', 'waveclear-range']
 
 function playerForHero(
@@ -55,7 +89,9 @@ export function heroTeamCapability(
   player?: LiveTeamPlayer
 ): HeroTeamCapability {
   const profile = playerCombatProfile(bundle, hero, player)
-  const hasHardCc = bundle.heroCombatProfiles?.[hero.id]?.hasHardCc === true
+  const combat = bundle.heroCombatProfiles?.[hero.id]
+  const hasHardCc = combat?.hasHardCc === true
+  const observation = combat?.observedCombat
   const isTank = profile.style === 'TANK'
   const isFrontline = isTank || (hero.roles.includes('fighter') && (profile.hasEngage || hasHardCc))
   return {
@@ -66,6 +102,14 @@ export function heroTeamCapability(
     isEngageFrontline: isFrontline && (profile.hasEngage || hasHardCc),
     isAd: profile.style === 'AD',
     isAp: profile.style === 'AP',
+    isSustained:
+      !isTank &&
+      profile.style !== 'SUPPORT' &&
+      (hero.roles.includes('marksman') || REPEAT_DAMAGE.has(hero.id)),
+    canProtect:
+      profile.style === 'SUPPORT' ||
+      ALLY_PROTECTION.has(hero.id) ||
+      !!(observation && observation[0] >= 500 && observation[4] + observation[5] >= 3000),
     isWaveclearOrRange:
       profile.attackRange >= 500 &&
       (profile.isPoke ||
@@ -139,7 +183,10 @@ export function heroMatchesTeamGap(
   gap: AllyTeamGapKind,
   player?: LiveTeamPlayer
 ): boolean {
-  const capability = heroTeamCapability(bundle, hero, player)
+  return matchesCapability(heroTeamCapability(bundle, hero, player), gap)
+}
+
+function matchesCapability(capability: HeroTeamCapability, gap: AllyTeamGapKind): boolean {
   if (gap === 'frontline') return capability.isFrontline
   if (gap === 'engage') return capability.isEngageFrontline
   if (gap === 'ad') return capability.isAd
@@ -152,18 +199,16 @@ export function evaluateBenchHeroGapFit(
   hero: HeroMeta,
   report: AllyTeamGapReport,
   otherAllies: readonly HeroMeta[],
-  myHero?: HeroMeta | null
+  myHero?: HeroMeta | null,
+  otherHasTank = otherAllies.some((ally) => heroTeamCapability(bundle, ally).isTank),
+  selfIsTank = myHero && heroTeamCapability(bundle, myHero).isTank
 ): BenchHeroGapEvaluation {
   const reasons: string[] = []
   let compBonus = 0
-  const matchedGap = report.priority.find((gap) => heroMatchesTeamGap(bundle, hero, gap))
-  const otherHasTank = otherAllies.some((ally) => heroTeamCapability(bundle, ally).isTank)
+  const candidate = heroTeamCapability(bundle, hero)
+  const matchedGap = report.priority.find((gap) => matchesCapability(candidate, gap))
   const breaksSoleFrontline = Boolean(
-    myHero &&
-    heroTeamCapability(bundle, myHero).isTank &&
-    !otherHasTank &&
-    otherAllies.length >= 3 &&
-    !heroTeamCapability(bundle, hero).isTank
+    selfIsTank && !otherHasTank && otherAllies.length >= 3 && !candidate.isTank
   )
   if (matchedGap) {
     const reason =
@@ -187,12 +232,7 @@ export function evaluateBenchHeroGapFit(
   if (breaksSoleFrontline) {
     reasons.push('换后无前排')
     compBonus -= 0.014
-  } else if (
-    !matchedGap &&
-    !otherHasTank &&
-    heroTeamCapability(bundle, hero).isTank &&
-    otherAllies.length >= 3
-  ) {
+  } else if (!matchedGap && !otherHasTank && candidate.isTank && otherAllies.length >= 3) {
     reasons.push('换后补前排')
     compBonus += 0.022
   }

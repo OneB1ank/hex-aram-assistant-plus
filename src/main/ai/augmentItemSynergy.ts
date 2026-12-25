@@ -1,7 +1,7 @@
 import type { EffectiveBuildStyle, GameLiveState, SeedBundle } from '@shared/types'
 import { smoothWinRate } from '@shared/statistics'
 import { itemFitsStyle } from '../data/boundItemSelection'
-import { canRecommendItem, ownsItemOrEvolution } from './itemConstraints'
+import { createItemEligibility, ownsItemOrEvolution } from './itemConstraints'
 import { heroItemScore } from './heroItemPool'
 import { cnRate } from '../data/cnPriorCalibration'
 
@@ -132,6 +132,15 @@ export const AUGMENT_ITEM_FAMILIES: Family[] = [
 ]
 const normalizeName = (name: string) => name.replace(/[\s！!：:]/g, '')
 
+const familiesByName = new Map<string, Family[]>()
+for (const family of AUGMENT_ITEM_FAMILIES) {
+  for (const name of new Set(family.names.map(normalizeName))) {
+    const entries = familiesByName.get(name) ?? []
+    entries.push(family)
+    familiesByName.set(name, entries)
+  }
+}
+
 /** Conditional samples rank first; static mappings are mechanics, never a claimed joint win rate. */
 export function augmentItemSynergy(
   bundle: SeedBundle,
@@ -140,7 +149,8 @@ export function augmentItemSynergy(
   planned: readonly string[] = []
 ): AugmentItemSynergy[] {
   const heroId = state.myHeroId
-  if (!heroId) return []
+  if (!heroId || !state.pickedAugmentIds.length) return []
+  const eligible = createItemEligibility(bundle, state)
   const observed = new Set([
     ...(bundle.heroItems[heroId] ?? []).map((row) => row[0]),
     ...(bundle.heroBuildPaths?.[heroId] ?? []).flatMap((path) => [
@@ -158,9 +168,7 @@ export function augmentItemSynergy(
   for (const augmentId of state.pickedAugmentIds) {
     const augment = bundle.augments[augmentId]
     if (!augment) continue
-    const families = AUGMENT_ITEM_FAMILIES.filter((family) =>
-      family.names.some((name) => normalizeName(name) === normalizeName(augment.name))
-    )
+    const families = familiesByName.get(normalizeName(augment.name)) ?? []
     const conditional = (bundle.heroAugmentItems[heroId]?.[augmentId] ?? []).filter((row) => {
       if (row[2] < 20) return false
       const rowStyle = row[4]?.style
@@ -175,9 +183,7 @@ export function augmentItemSynergy(
     const compatible = (id: string): boolean =>
       itemFitsStyle(bundle, id, style, true) ||
       families.some((family) => family.items[style]?.includes(id))
-    const legalConditional = conditional.filter(
-      (row) => compatible(row[0]) && canRecommendItem(bundle, state, row[0])
-    )
+    const legalConditional = conditional.filter((row) => compatible(row[0]) && eligible(row[0]))
     for (const row of legalConditional) {
       const prior = bundle.heroes[heroId]?.smoothedWinRate ?? 0.5
       const evidenceWeight = row[2] / (row[2] + 80)
@@ -205,7 +211,7 @@ export function augmentItemSynergy(
           games < 20 ||
           (wins / games <= prior && games / maximum < 0.35) ||
           !itemFitsStyle(bundle, itemId, style, false) ||
-          !canRecommendItem(bundle, state, itemId)
+          !eligible(itemId)
         )
           continue
         candidates.push({
@@ -247,10 +253,7 @@ export function augmentItemSynergy(
       planned.includes(row.itemId) ||
       result.some((existing) => existing.itemId === row.itemId) ||
       ownsItemOrEvolution(bundle, state.currentItemIds, row.itemId) ||
-      !canRecommendItem(bundle, state, row.itemId, [
-        ...planned,
-        ...result.map((existing) => existing.itemId)
-      ])
+      !eligible(row.itemId, [...planned, ...result.map((existing) => existing.itemId)])
     )
       continue
     result.push({ itemId: row.itemId, augmentId: row.augmentId, reason: row.reason })

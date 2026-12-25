@@ -20,6 +20,11 @@ vi.mock('react', async (original) => ({
   useEffect: (effect: EffectCallback, deps?: DependencyList) => mocks.hooks.useEffect(effect, deps)
 }))
 import { HeroGuide } from '../src/renderer/src/components/HeroGuide'
+import TencentBuilds, { type TencentSnapshot } from '../src/renderer/src/components/TencentBuilds'
+import { PersonalHistoryPanel } from '../src/renderer/src/components/PersonalHistoryPanel'
+import { RerollCounter } from '../src/renderer/src/features/hud/components/RerollCounter'
+import { makeGameState } from './helpers/regressionFixtures'
+import { HeroSamplePanel } from '../src/renderer/src/components/HeroSamplePanel'
 import { HeroGuideIdentity } from '../src/renderer/src/components/HeroGuideIdentity'
 import { HeroGuideHover } from '../src/renderer/src/components/HeroGuideHover'
 import { HeroArchetypeStrip } from '../src/renderer/src/components/HeroArchetypeStrip'
@@ -146,7 +151,158 @@ function childProps<T>(tree: ReactNode, type: unknown): T {
 beforeEach(() => vi.clearAllMocks())
 afterEach(() => harnesses.splice(0).forEach((hooks) => hooks.unmount()))
 
+describe('local tracker controls', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  it('loads on opening the history tab, filters and asks twice before clearing', async () => {
+    const read = vi.fn(async () => ({
+      enabled: true,
+      heroNames: { '99': '拉克丝', '1': '安妮' },
+      games: [
+        {
+          heroId: '99',
+          patch: '16.24',
+          playedAt: 1700000000000,
+          win: true,
+          items: ['3089'],
+          augments: ['1048', '1097']
+        },
+        {
+          heroId: '1',
+          patch: '16.23',
+          playedAt: 1700000000500,
+          win: false,
+          items: [],
+          augments: []
+        }
+      ]
+    }))
+    vi.stubGlobal('window', { hexbuddy: { personalHistory: read } })
+    const guide = heroGuide()
+    clickText(guide.render(), '我的战绩')
+    const props = childProps<React.ComponentProps<typeof PersonalHistoryPanel>>(
+      guide.render(),
+      PersonalHistoryPanel
+    )
+    const panel = mount(PersonalHistoryPanel, props)
+    panel.render()
+    await Promise.resolve()
+    expect(read).toHaveBeenCalledExactlyOnceWith('view')
+    expect(treeText(panel.render())).toContain('1 胜 1 负')
+    const picker = findTreeElement(panel.render(), (el) => el.props['aria-label'] === '筛选版本')
+    picker.props.onChange?.({ target: { value: '16.24' } } as React.ChangeEvent<HTMLInputElement>)
+    expect(treeText(panel.render())).toContain('1 胜 0 负')
+    expect(treeText(panel.render())).toContain(seed.items['3089'].name)
+    clickText(panel.render(), '清空记录')
+    expect(read).toHaveBeenCalledTimes(1)
+    clickText(panel.render(), '确认清空')
+    expect(read).toHaveBeenLastCalledWith('clear')
+  })
+  it('submits the correct offer token for manual remaining rerolls', () => {
+    const update = vi.fn(async () => true)
+    vi.stubGlobal('window', { hexbuddy: { setRerollBudget: update } })
+    const state = makeGameState({
+      augmentSelection: {
+        phase: 'offered',
+        offerId: 'shown',
+        milestone: 3,
+        candidateIds: ['1048', '1097']
+      }
+    })
+    const panel = mount(RerollCounter, { state, enter: vi.fn(), leave: vi.fn() })
+    expect(treeText(panel.render())).toContain('余 ?')
+    clickText(panel.render(), '＋')
+    expect(update).toHaveBeenCalledExactlyOnceWith('shown', 1)
+  })
+})
+
 describe('v1.0.6 HeroGuide interactions', () => {
+  it('keeps Tencent build rates and skill sequences separate from sample counts', () => {
+    // Exercise the same row counts and units without depending on a private snapshot.
+    const snapshot: TencentSnapshot = {
+      date: 'test',
+      names: {},
+      heroes: {
+        '22': {
+          start: [],
+          boots: [],
+          one: [],
+          core: Array.from({ length: 10 }, () => ['1,2,3', 1250, 5321]),
+          final: Array.from({ length: 10 }, () => ['1,2,3,4,5,6', 1000, 4460]),
+          skills: Array.from({ length: 6 }, () => ['QEW', 2500, 5120, [['QWEQQR', 1200, 5100]]])
+        }
+      }
+    }
+    const table = mount(TencentBuilds, { heroId: '22', snapshot })
+    const body = () => treeText(table.render())
+    expect(body()).toContain('三件套 · 10')
+    expect(body()).toContain('53.21%')
+    clickText(table.render(), '六件套 · 10')
+    expect(body()).toContain('44.60%')
+    expect(body()).toContain('终局组合')
+    clickText(table.render(), '技能加点 · 6')
+    expect(body()).toContain('Q › E › W')
+    expect(body()).toContain('Q W E Q Q R')
+    expect(treeText(mount(TencentBuilds, { heroId: 'missing', snapshot }).render())).toContain(
+      '未收录'
+    )
+  })
+  it('shows every core route and filters item, augment and spell samples in the workspace', () => {
+    const view = heroGuide()
+    view.props.guide.samples = {
+      patch: '16.24',
+      modeLabel: '常规',
+      snapshotAt: '2026-12-23T03:00:00Z',
+      partial: false,
+      items: [
+        ['3089', 6000, 3100],
+        ['4645', 40, 30]
+      ],
+      spells: [['4+32', 1600, 710]],
+      augments: [
+        ['1048', 5700, 2700],
+        ['1079', 4080, 2080]
+      ],
+      highAugments: [['1048', 400, 211]]
+    }
+    clickText(view.render(), '国服样本')
+    const props = childProps<React.ComponentProps<typeof HeroSamplePanel>>(
+      view.render(),
+      HeroSamplePanel
+    )
+    const data = mount(HeroSamplePanel, props)
+    const body = () => treeText(data.render())
+    expect(body()).toContain('核心三件套 · 1')
+    expect(body()).toContain('2 / 2 条')
+    findTreeElement(data.render(), (e) => e.props.type === 'checkbox').props.onChange?.({
+      target: { checked: true }
+    } as React.ChangeEvent<HTMLInputElement>)
+    expect(body()).toContain('1 / 2 条')
+    findTreeElement(data.render(), (e) => e.props.type === 'checkbox').props.onChange?.({
+      target: { checked: false }
+    } as React.ChangeEvent<HTMLInputElement>)
+    findTreeElement(
+      data.render(),
+      (e) => e.props['aria-label'] === '按名称或编号查找'
+    ).props.onChange?.({ target: { value: '4645' } } as React.ChangeEvent<HTMLInputElement>)
+    expect(body()).toContain('1 / 2 条')
+    clickText(data.render(), '强化对照 · 2')
+    expect(body()).toContain('高分段场次')
+    expect(body()).toContain(seed.augments['1048'].name)
+    clickText(data.render(), '基石强化 · 1')
+    expect(body()).toContain('禁用局前符文页')
+    expect(body()).toContain('致命节奏和征服者')
+    expect(body()).not.toContain(seed.augments['1048'].name)
+    expect(body()).toContain('高分段场次')
+    findTreeElement(
+      data.render(),
+      (e) => e.props['aria-label'] === '按名称或编号查找'
+    ).props.onChange?.({ target: { value: '征服者' } } as React.ChangeEvent<HTMLInputElement>)
+    expect(body()).toContain('战争交响乐')
+    clickText(data.render(), '召唤师技能 · 1')
+    expect(body()).toContain('闪现 + 雪球')
+    expect(body()).not.toContain('高分段场次')
+  })
+
   it('renders identity, toggles favorite, and switches between augments, archetypes and pivots', () => {
     const view = heroGuide()
     const tree = view.render()
@@ -387,7 +543,11 @@ describe('v1.0.6 TierRadar filters and callbacks', () => {
     )
   it('sorts smoothed rates descending, then supports role and favorite-only filters', () => {
     const view = radar()
-    expect(rows(view.render()).map((node) => node.key)).toEqual(['.$99', '.$32', '.$22'])
+    const ranked = rows(view.render())
+    expect(ranked).toHaveLength(3)
+    for (const [index, id] of ['99', '32', '22'].entries()) {
+      expect(treeText(ranked[index])).toContain(seed.heroes[id].name)
+    }
     clickText(view.render(), '法')
     expect(
       rows(view.render()).every((node) => treeText(node).includes(seed.heroes['99'].name))
@@ -405,6 +565,21 @@ describe('v1.0.6 TierRadar filters and callbacks', () => {
       expect(treeText(rows(view.render())[0])).toContain(seed.heroes['99'].name)
     }
   )
+  it('limits the full hero directory to a window without losing late search matches', () => {
+    const view = mount(TierRadar, {
+      heroes: seed.heroes,
+      selectedHeroId: '157',
+      favoriteHeroIds: [],
+      onSelectHero: vi.fn(),
+      onToggleFavorite: vi.fn()
+    })
+    const initial = rows(view.render())
+    expect(initial.length).toBeGreaterThan(0)
+    expect(initial.length).toBeLessThan(40)
+    changeQuery(view.render(), '艾希')
+    expect(rows(view.render()).map((row) => treeText(row))).toHaveLength(1)
+    expect(treeText(rows(view.render())[0])).toContain('艾希')
+  })
   it('selects a row but stops a favorite click from selecting it', () => {
     const view = radar()
     const row = rows(view.render())[0]

@@ -2,7 +2,11 @@ import type { EffectiveBuildStyle, SeedBundle } from '@shared/types'
 import { smoothWinRate } from '@shared/statistics'
 import type { HeroBuildPath } from '@shared/seedExtensions'
 import { isSupportItem, itemFitsStyle } from '../data/boundItemSelection'
-import { canRecommendItem, type ItemRecommendationState } from './itemConstraints'
+import {
+  createItemEligibility,
+  type ItemEligibility,
+  type ItemRecommendationState
+} from './itemConstraints'
 import { cnRate } from '../data/cnPriorCalibration'
 
 export const isDerivedBuildPath = (path: Pick<HeroBuildPath, 'id'>): boolean =>
@@ -38,19 +42,21 @@ export function hasConfidentHeroItem(bundle: SeedBundle, heroId: string, itemId:
 export function selectPrimaryBuildPath(
   bundle: SeedBundle,
   hero: { id: string },
-  style: EffectiveBuildStyle
+  style: EffectiveBuildStyle,
+  paths = preferredStylePaths(bundle, hero.id, style),
+  eligible: ItemEligibility = createItemEligibility(bundle, {
+    myHeroId: hero.id,
+    currentItemIds: [],
+    pickedAugmentIds: []
+  })
 ) {
-  const state = { myHeroId: hero.id, currentItemIds: [], pickedAugmentIds: [] }
-  return preferredStylePaths(bundle, hero.id, style)
-    .filter((path) =>
-      path.coreItems.some(
-        (id) =>
-          bundle.items[id]?.totalGold >= 2000 &&
-          itemFitsStyle(bundle, id, style) &&
-          canRecommendItem(bundle, state, id)
-      )
+  // preferredStylePaths is already sorted by sample size.
+  return paths.find((path) =>
+    path.coreItems.some(
+      (id) =>
+        bundle.items[id]?.totalGold >= 2000 && itemFitsStyle(bundle, id, style) && eligible(id)
     )
-    .sort((a, b) => b.games - a.games)[0]
+  )
 }
 
 export function buildLegalItemPool(
@@ -58,7 +64,8 @@ export function buildLegalItemPool(
   state: ItemRecommendationState,
   style: EffectiveBuildStyle,
   requiredItemIds: readonly string[] = [],
-  contextualItemIds: readonly string[] = []
+  contextualItemIds: readonly string[] = [],
+  eligible = createItemEligibility(bundle, state)
 ): string[] {
   const heroId = state.myHeroId
   const observed = heroId
@@ -70,19 +77,22 @@ export function buildLegalItemPool(
         ])
       ]
     : []
-  const shop = Object.values(bundle.items)
-    .filter(
-      (item) =>
-        item.totalGold >= 2000 &&
-        !item.types.includes('Boots') &&
-        itemFitsStyle(bundle, item.id, style, true)
-    )
-    .map((item) => item.id)
+  const shop = new Set(
+    Object.values(bundle.items)
+      .filter(
+        (item) =>
+          item.totalGold >= 2000 &&
+          !item.types.includes('Boots') &&
+          itemFitsStyle(bundle, item.id, style, true)
+      )
+      .map((item) => item.id)
+  )
   const candidates = [...new Set([...requiredItemIds, ...contextualItemIds, ...observed, ...shop])]
   return candidates.filter(
     (id) =>
-      canRecommendItem(bundle, state, id) &&
-      (requiredItemIds.includes(id) ||
+      eligible(id) &&
+      (shop.has(id) ||
+        requiredItemIds.includes(id) ||
         contextualItemIds.includes(id) ||
         (heroId && hasConfidentHeroItem(bundle, heroId, id)) ||
         itemFitsStyle(bundle, id, style, true))
@@ -95,11 +105,12 @@ export function heroItemScore(bundle: SeedBundle, heroId: string, itemId: string
   const prior = hero?.smoothedWinRate ?? 0.5
   const heroGames = hero?.games ?? 0
   const sample = bundle.heroItems[heroId]?.find((row) => row[0] === itemId)
-  const core = !sample
-    ? [...(bundle.coreBuilds[heroId] ?? [])]
-        .filter((row) => row.items.includes(itemId))
-        .sort((a, b) => b.games - a.games)[0]
-    : undefined
+  let core: SeedBundle['coreBuilds'][string][number] | undefined
+  if (!sample) {
+    for (const row of bundle.coreBuilds[heroId] ?? []) {
+      if (row.items.includes(itemId) && (!core || row.games > core.games)) core = row
+    }
+  }
   const games = sample?.[1] ?? core?.games ?? 0
   const wins = sample?.[2] ?? (core ? core.games * core.winRate : 0)
   // Shrink ultra-low-pick-share (<1.5%) "win-more / 5th-slot" items gently toward champion baseline.
@@ -122,29 +133,33 @@ export function rankHeroStyleItems(
   heroId: string,
   style: EffectiveBuildStyle
 ): string[] {
-  const primary = selectPrimaryBuildPath(bundle, { id: heroId }, style)
   const paths = preferredStylePaths(bundle, heroId, style)
+  const eligible = createItemEligibility(bundle, {
+    myHeroId: heroId,
+    currentItemIds: [],
+    pickedAugmentIds: []
+  })
+  const primary = selectPrimaryBuildPath(bundle, { id: heroId }, style, paths, eligible)
   const core = [...(primary?.coreItems ?? []), ...paths.flatMap((path) => path.coreItems)]
   const observed = (bundle.heroItems[heroId] ?? [])
-    .map((row) => row[0])
-    .sort((a, b) => heroItemScore(bundle, heroId, b) - heroItemScore(bundle, heroId, a))
+    .map(([id]) => ({ id, score: heroItemScore(bundle, heroId, id) }))
+    .sort((a, b) => b.score - a.score)
+    .map(({ id }) => id)
   const candidates = [...new Set([...core, ...observed])]
-  const state = { myHeroId: heroId, currentItemIds: [], pickedAugmentIds: [] }
-  const eligible = (allowGeneralAd: boolean) =>
-    candidates.filter(
-      (id) =>
+  const result: string[] = []
+  const append = (allowGeneralAd: boolean): void => {
+    for (const id of candidates) {
+      if (result.length >= 5) break
+      if (
+        !result.includes(id) &&
         bundle.items[id]?.totalGold >= 2000 &&
         itemFitsStyle(bundle, id, style, allowGeneralAd) &&
-        canRecommendItem(bundle, state, id)
-    )
-  const result: string[] = []
-  const append = (ids: string[]): void => {
-    for (const id of ids) {
-      if (result.length >= 5) break
-      if (!result.includes(id) && canRecommendItem(bundle, state, id, result)) result.push(id)
+        eligible(id, result)
+      )
+        result.push(id)
     }
   }
-  append(eligible(false))
-  if (style === 'AD_CRIT' && result.length < 3) append(eligible(true))
+  append(false)
+  if (style === 'AD_CRIT' && result.length < 3) append(true)
   return result
 }

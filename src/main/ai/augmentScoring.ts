@@ -10,14 +10,17 @@ import type {
 import { analyzeMatchContext, type GlobalMatchContext } from './matchContext'
 import { inferBuildRoute } from './playstyleEngine'
 import { selectBoundFirstItem } from '../data/boundItemSelection'
-import { scoringBaseline } from './scoringBaseline'
-import { scoreFactors } from './augmentScoreFactors'
+import { createPeerLookup, prepareRoundRows, scoringBaseline } from './scoringBaseline'
+import { bandObservation } from './mayhemEvidence'
+import { prepareScoreContext, scoreFactors } from './augmentScoreFactors'
 import { buildAugmentActionDirective } from './augmentActionDirective'
-import { canRecommendItem } from './itemConstraints'
+import { createItemEligibility } from './itemConstraints'
 
 export interface AugmentScoringOptions {
   activeArchetype?: ArchetypeCard | null
   includeRoutePreview?: boolean
+  /** Score the reference pool without generating display copy or simulating each route. */
+  referenceOnly?: boolean
 }
 export function evaluateSituationalAugments(
   bundle: SeedBundle,
@@ -29,6 +32,7 @@ export function evaluateSituationalAugments(
   precomputedCtx?: GlobalMatchContext,
   options?: AugmentScoringOptions
 ): SituationalAugmentEval[] {
+  if (!candidateIds.length) return []
   const guide = precomputedGuide ?? buildHeroDetailGuide(bundle, heroId)
   if (!guide) return []
   const cleanState = { ...state, selectedArchetypeId: null }
@@ -36,21 +40,27 @@ export function evaluateSituationalAugments(
     state.selectedArchetypeId || !precomputedCtx
       ? analyzeMatchContext(bundle, cleanState, heroId)
       : precomputedCtx
+  const context = prepareScoreContext(bundle, cleanState, scoringCtx)
+  const round = prepareRoundRows(bundle, heroId, context.stage, candidateIds.length)
+  const lookup = createPeerLookup(bundle, guide)
   const statMap = new Map(guide.augments.map((s) => [s.augmentId, s]))
   const slotMap = new Map(state.cardSlots.map((slot) => [slot.augmentId, slot.slotIndex]))
   const maxSample = Math.max(0, ...candidateIds.map((id) => statMap.get(id)?.games ?? 0))
-  const raw = candidateIds.flatMap((id): SituationalAugmentEval[] => {
+  const raw: SituationalAugmentEval[] = []
+  for (const id of candidateIds) {
     const meta = bundle.augments[id]
-    if (!meta) return []
+    if (!meta) continue
     const excluded = bundle.excludedAugmentIds?.includes(id) ?? false
     const stat = excluded ? undefined : statMap.get(id)
-    const { baseline, hasStage, highBandSignal, rarityRank } = scoringBaseline(
+    const { baseline, hasStage, highBandSignal, rarityRank, roundSample } = scoringBaseline(
       bundle,
       state,
       heroId,
       id,
       guide,
-      stat
+      stat,
+      lookup,
+      round
     )
     const result = scoreFactors(
       bundle,
@@ -59,14 +69,46 @@ export function evaluateSituationalAugments(
       meta,
       baseline,
       hasStage,
-      highBandSignal
+      highBandSignal,
+      context
     )
     const lowSampleRelative =
       (stat?.games ?? 0) < 200 ||
       ((stat?.games ?? 0) < 500 && (stat?.games ?? 0) < maxSample * 0.08)
+    if (options?.referenceOnly) {
+      raw.push({
+        augmentId: id,
+        excluded,
+        lowSampleRelative,
+        referenceOnly: (stat?.games ?? 0) < 200,
+        isRecommendedPick: false,
+        hasConflict: result.hasConflict,
+        rankingScore: excluded ? 0 : Number((baseline + result.adjustment).toFixed(2)),
+        ruleAdjustment: excluded ? 0 : Number(result.adjustment.toFixed(2)),
+        primaryTag: '',
+        verdict: stat?.verdict ?? 'B',
+        verdictLabel: '',
+        situationReasons: [],
+        statistics: stat
+          ? {
+              games: stat.games,
+              wins: stat.wins,
+              observedWinRate: stat.rawWinRate,
+              smoothedWinRate: stat.smoothedWinRate,
+              deltaFromHero: stat.deltaWinRate,
+              lowSample: stat.lowSample
+            }
+          : null
+      })
+      continue
+    }
     const reasons = excluded
       ? ['任务替换卡·无可靠结算统计，不参与评分与首选']
       : result.factors.map((f) => f.reason)
+    if (roundSample && !excluded)
+      reasons.push(
+        `ARAMKit 第 ${roundSample.stage} 轮 · ${roundSample.games} 场，胜率 ${(roundSample.winRate * 100).toFixed(1)}%`
+      )
     if (!stat && !excluded) reasons.unshift('暂无有效单卡统计，仅供机制参考')
     if (lowSampleRelative) reasons.unshift('样本偏少，谨防虚高（低于200场或相对同屏样本偏少）')
     const previewState = {
@@ -77,69 +119,76 @@ export function evaluateSituationalAugments(
       options?.includeRoutePreview === false || excluded
         ? null
         : inferBuildRoute(bundle, previewState, guide.hero)
+    const eligible =
+      preview && !result.hasConflict && stat?.boundItems?.length
+        ? createItemEligibility(bundle, previewState)
+        : undefined
     const topBound =
-      preview && !result.hasConflict
+      preview && eligible
         ? selectBoundFirstItem(
-            stat?.boundItems?.filter((row) => canRecommendItem(bundle, previewState, row.itemId)),
+            stat?.boundItems?.filter((row) => eligible(row.itemId)),
             preview.style,
             bundle
           )
         : null
-    return [
-      {
-        augmentId: id,
-        slotIndex: slotMap.get(id),
-        excluded,
-        lowSampleRelative,
-        rarityRank,
-        isRecommendedPick: false,
-        referenceOnly: (stat?.games ?? 0) < 200,
-        funSignal: result.funSignal,
-        routeFitTag: result.routeFitTag,
-        hasConflict: result.hasConflict,
-        comboName: result.comboName,
-        comboPartnerName: result.comboPartnerName,
-        statistics: stat
-          ? {
-              games: stat.games,
-              wins: stat.wins,
-              observedWinRate: stat.rawWinRate,
-              smoothedWinRate: stat.smoothedWinRate,
-              deltaFromHero: stat.deltaWinRate,
-              lowSample: stat.lowSample
-            }
-          : null,
-        baselineScore: excluded ? 0 : baseline,
-        rankingScore: excluded ? 0 : Number((baseline + result.adjustment).toFixed(2)),
-        ruleAdjustment: excluded ? 0 : Number(result.adjustment.toFixed(2)),
-        adjustmentBuckets: excluded ? undefined : result.buckets,
-        verdict: result.hasConflict ? 'TRAP' : (stat?.verdict ?? 'B'),
-        verdictLabel: excluded
-          ? '已排除'
-          : result.hasConflict
-            ? '避坑 · 机制冲突'
-            : (stat?.verdictLabel ?? '机制参考'),
-        primaryTag: excluded
-          ? '任务替换卡·无可靠结算统计'
-          : (result.factors.find((f) => f.tag)?.tag ?? stat?.verdictLabel ?? '暂无统计·机制参考'),
-        situationReasons: reasons.length
-          ? [...new Set(reasons)].slice(0, 2)
-          : ['基于同英雄单卡平滑统计排序，非选择收益'],
-        routePreview: preview
-          ? {
-              title: `若选【${meta.name}】：${result.hasConflict ? '与已有机制冲突' : preview.title}`,
-              itemIds: result.hasConflict ? [] : preview.itemIds.slice(0, 3),
-              reason: preview.evidence.join('；'),
-              warning: preview.warning,
-              style: preview.style
-            }
-          : undefined,
-        pivotItem: topBound
-          ? { itemId: topBound.itemId, name: topBound.name, winRate: topBound.winRate }
-          : undefined
-      }
-    ]
-  })
+    raw.push({
+      augmentId: id,
+      slotIndex: slotMap.get(id),
+      excluded,
+      lowSampleRelative,
+      rarityRank,
+      roundSample,
+      comboSample: result.comboSample,
+      comboBasis: result.comboBasis,
+      bandSample: excluded ? undefined : bandObservation(bundle, heroId, id),
+      isRecommendedPick: false,
+      referenceOnly: (stat?.games ?? 0) < 200,
+      funSignal: result.funSignal,
+      routeFitTag: result.routeFitTag,
+      hasConflict: result.hasConflict,
+      comboName: result.comboName,
+      comboPartnerName: result.comboPartnerName,
+      statistics: stat
+        ? {
+            games: stat.games,
+            wins: stat.wins,
+            observedWinRate: stat.rawWinRate,
+            smoothedWinRate: stat.smoothedWinRate,
+            deltaFromHero: stat.deltaWinRate,
+            lowSample: stat.lowSample
+          }
+        : null,
+      baselineScore: excluded ? 0 : baseline,
+      rankingScore: excluded ? 0 : Number((baseline + result.adjustment).toFixed(2)),
+      ruleAdjustment: excluded ? 0 : Number(result.adjustment.toFixed(2)),
+      adjustmentBuckets: excluded ? undefined : result.buckets,
+      verdict: result.hasConflict ? 'TRAP' : (stat?.verdict ?? 'B'),
+      verdictLabel: excluded
+        ? '已排除'
+        : result.hasConflict
+          ? '避坑 · 机制冲突'
+          : (stat?.verdictLabel ?? '机制参考'),
+      primaryTag: excluded
+        ? '任务替换卡·无可靠结算统计'
+        : (result.factors.find((f) => f.tag)?.tag ?? stat?.verdictLabel ?? '暂无统计·机制参考'),
+      situationReasons: reasons.length
+        ? [...new Set(reasons)].slice(0, 2)
+        : ['基于同英雄单卡平滑统计排序，非选择收益'],
+      routePreview: preview
+        ? {
+            title: `若选【${meta.name}】：${result.hasConflict ? '与已有机制冲突' : preview.title}`,
+            itemIds: result.hasConflict ? [] : preview.itemIds.slice(0, 3),
+            reason: preview.evidence.join('；'),
+            warning: preview.warning,
+            style: preview.style
+          }
+        : undefined,
+      pivotItem: topBound
+        ? { itemId: topBound.itemId, name: topBound.name, winRate: topBound.winRate }
+        : undefined
+    })
+  }
+  if (options?.referenceOnly) return raw
   const reliable = raw
     .filter((ev) => !ev.excluded && !ev.hasConflict && (ev.statistics?.games ?? 0) >= 200)
     .sort((a, b) => b.rankingScore - a.rankingScore)

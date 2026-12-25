@@ -1,3 +1,5 @@
+import type { MayhemGuide, MayhemObservations } from './mayhem'
+import type { GuideCount, GuideSamples } from './guideSamples'
 import type { AllyPlayerLiveInfo, EnemyPlayerLiveInfo, ResistanceFocus } from './teamTypes'
 export type { AllyPlayerLiveInfo, EnemyPlayerLiveInfo, ResistanceFocus } from './teamTypes'
 import type { SeedBundleV2Extensions } from './seedExtensions'
@@ -145,6 +147,17 @@ export interface AugmentPivotBuild {
 }
 
 export interface HeroDetailGuide {
+  mayhem?: MayhemGuide
+  /** Only attached to an individual hero's workspace response, never to the HUD. */
+  samples?: Pick<GuideSamples, 'items' | 'spells'> & {
+    coreBand?: 'all' | 'high'
+    patch: string
+    modeLabel: string
+    snapshotAt: string
+    highAugments: GuideCount[]
+    augments: GuideCount[]
+    partial: boolean
+  }
   hero: HeroMeta
   bestSpells: Array<{ spellIds: string[]; label: string; winRate: number; games: number }>
   augments: HeroAugmentStat[]
@@ -170,6 +183,8 @@ export interface AugmentReverseDetail {
   totalPickGames: number
   bestHeroes: AugmentHeroFit[]
   trapHeroes: AugmentHeroFit[]
+  /** Single-card national observations with at least 80 valid games, before the summary cut. */
+  allHeroes?: AugmentHeroFit[]
 }
 
 export interface DatasetOption {
@@ -201,6 +216,9 @@ export interface DatasetMetadata {
 }
 
 export interface SeedBundle extends SeedBundleV2Extensions {
+  /** Transient, scoped to one hero's request. Never persisted in cached-seed-bundle. */
+  mayhem?: MayhemObservations
+  guideSamples?: Record<string, GuideSamples>
   meta: DatasetMetadata
   heroes: Record<string, HeroMeta>
   augments: Record<string, AugmentMeta>
@@ -320,11 +338,15 @@ export interface GameLiveState {
   buildPathId?: string
   selectedArchetypeId?: string | null
   augmentSelection?: AugmentSelectionState
+  /** Match-local input only. Neither field is persisted in preferences or used across games. */
+  seenAugmentIds?: string[]
+  upgradeFirstReroll?: boolean
   myHeroId: string | null
   allyHeroIds: string[]
   benchHeroIds: string[]
   enemyHeroIds: string[]
   enemyPlayers: EnemyPlayerLiveInfo[]
+  enemyPurchases?: { heroId: string; itemId: string; atSec: number }[]
   allyPlayers?: AllyPlayerLiveInfo[]
   lastKillerHeroId?: string | null
   resistanceFocus?: ResistanceFocus

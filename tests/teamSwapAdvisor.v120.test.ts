@@ -65,6 +65,13 @@ describe('Phase 5 one-sentence team swap callouts', () => {
     expect(adviseTeamSwap(bundle, roster(['12', '22', '99'], ['51']))?.kind).toBe('balanced')
   })
 
+  it('does not sacrifice the only ranged wave clearer for a statistical upgrade', () => {
+    const bundle = catalog({ '22': 0.44, '238': 0.51, '51': 0.5 })
+    const team = ['12', '22', '11', '55', '84']
+    expect(adviseTeamSwap(bundle, roster(team, ['238']))?.kind).toBe('balanced')
+    expect(adviseTeamSwap(bundle, roster(team, ['238', '51']))?.candidateHeroIds).toEqual(['51'])
+  })
+
   it('calls a balanced composition ready when the bench is empty or the gap is small', () => {
     const bundle = catalog({ '101': 0.52 })
     for (const bench of [[], ['101']]) {

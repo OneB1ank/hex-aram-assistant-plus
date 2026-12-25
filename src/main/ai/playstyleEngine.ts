@@ -1,7 +1,8 @@
-import { analyzeTeamComposition } from './teamCompAnalyzer'
+import { purchaseChoices, purchaseReason } from './purchaseEvidence'
+import { allyDamageCounts } from './teamCompAnalyzer'
 import { augmentEffect } from './augmentItemRules'
 import { trackBuildPath } from './buildPathTracker'
-import { canRecommendItem, completedItemIds, itemConstraint } from './itemConstraints'
+import { createItemEligibility, completedItemIds, itemConstraint } from './itemConstraints'
 import type {
   BuildRouteDecision,
   EffectiveBuildStyle,
@@ -123,8 +124,8 @@ export function inferBuildRoute(
   const apSignal =
     ids.has('1205') || ids.has('1030') || /巫师式思考|超凡邪恶|沃格勒特的巫师帽/.test(text)
   const adConversion = /魔法转物理/.test(text)
-  const defaultStyle = defaultBuildStyle(hero, bundle)
   const styles = availableBuildStyles(hero, bundle)
+  const defaultStyle = styles[0]
   let proposed = defaultStyle
   const evidence: string[] = []
   if (
@@ -168,17 +169,20 @@ export function inferBuildRoute(
     proposed = transformation
     evidence.push('已选属性转换海克斯重心')
   }
-  const team = analyzeTeamComposition(bundle, state, hero.id)
+  const team = allyDamageCounts(bundle, state)
   let teamShift = false
   const completed = completedItemIds(bundle, state.currentItemIds)
-  const apPath = measuredTeamAlternative(bundle, hero.id, 'AP')
-  const adPath = measuredTeamAlternative(bundle, hero.id, 'AD')
   if (!transformation && !evidence.length && completed.length === 0) {
-    if (team.allyApCount >= 4 && adPath) {
+    const adPath = team.allyApCount >= 4 && measuredTeamAlternative(bundle, hero.id, 'AD')
+    if (adPath) {
       proposed = adPath.style
       teamShift = true
       evidence.push('我方实时 4+ AP，采用英雄高样本 AD 路径补位')
-    } else if (team.allyAdCount >= 4 && apPath && defaultStyle !== 'AP') {
+    } else if (
+      team.allyAdCount >= 4 &&
+      defaultStyle !== 'AP' &&
+      measuredTeamAlternative(bundle, hero.id, 'AP')
+    ) {
       // Tank/AP hybrids are also eligible: a tank path must not hide a measured AP alternative.
       proposed = 'AP'
       teamShift = true
@@ -243,22 +247,31 @@ export function inferBuildRoute(
   if (ultimateSealed)
     warning = [warning, '回归基本功已封禁 R，不能采用大招控制循环'].filter(Boolean).join('；')
   const itemIds: string[] = []
-  const candidates =
-    path?.style === style
-      ? [
-          ...path.coreItems,
-          ...path.laterItems.map((row) => row.itemId),
-          ...routeItems(style, hero, bundle)
-        ]
-      : routeItems(style, hero, bundle)
-  for (const id of candidates) {
-    if (
-      !itemIds.includes(id) &&
-      canRecommendItem(bundle, { ...state, myHeroId: hero.id }, id, itemIds)
-    )
-      itemIds.push(id)
-    if (itemIds.length >= 5) break
+  const eligible = createItemEligibility(
+    bundle,
+    state.myHeroId === hero.id ? state : { ...state, myHeroId: hero.id }
+  )
+  const measured =
+    !manual && picked.length && bundle.mayhem
+      ? purchaseChoices(bundle, state, hero.id, style, eligible)[0]
+      : undefined
+  const pending =
+    measured?.order && measured.augmentId && measured.games >= 1000
+      ? measured.order.slice(completed.length)
+      : []
+  if (pending.length && measured) evidence.push(purchaseReason(bundle, measured))
+  const append = (ids: readonly string[]) => {
+    for (const id of ids) {
+      if (itemIds.length >= 5) break
+      if (!itemIds.includes(id) && eligible(id, itemIds)) itemIds.push(id)
+    }
   }
+  append(pending)
+  if (path?.style === style) {
+    append(path.coreItems)
+    append(path.laterItems.map((row) => row.itemId))
+  }
+  if (itemIds.length < 5) append(routeItems(style, hero, bundle))
   return {
     pivotSuggestion: suggestBuildPivot(bundle, state, hero, style, apSignal && !adConversion),
     id: routeId(hero.id, style),

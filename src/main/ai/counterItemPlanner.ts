@@ -1,6 +1,13 @@
 import type { DynamicBuildStep, GameLiveState, SeedBundle } from '@shared/types'
 import type { GlobalMatchContext } from './matchContext'
-import { canRecommendItem, completedItemIds } from './itemConstraints'
+import {
+  canRecommendItem,
+  completedItemIds,
+  ownsItemOrEvolution,
+  isRecipeComponentOf
+} from './itemConstraints'
+import { ANTI_HEAL } from './teamCompAnalyzer'
+import { controlCounter, type ControlCounter } from './controlThreats'
 import { COUNTER_ITEMS } from './counterItemCategories'
 import { heroItemScore } from './heroItemPool'
 export interface CounterSuggestion {
@@ -8,6 +15,7 @@ export interface CounterSuggestion {
   reason: string
   sourceTag: DynamicBuildStep['sourceTag']
   defer?: boolean
+  control?: ControlCounter
 }
 
 /** Rules promote this hero's measured pool. Explicit category-specific defensive exceptions are allowed. */
@@ -26,6 +34,8 @@ export function counterSuggestions(
     ...(bundle.coreBuilds[heroId] ?? []).flatMap((row) => row.items)
   ])
   const result: CounterSuggestion[] = []
+  const ownedAntiHeal = state.currentItemIds.find((id) => ANTI_HEAL.has(id))
+  const control = controlCounter(team.control, style, state, team.allyHasCleanse)
   const manaPenalty = (id: string) =>
     Number(ctx.isManalessHero && bundle.items[id].types.includes('Mana'))
   const choose = (
@@ -36,7 +46,15 @@ export function counterSuggestions(
   ): void => {
     const planned = result.map((row) => row.itemId)
     const legal = COUNTER_ITEMS[category][style]
-      .filter((id) => bundle.items[id] && canRecommendItem(bundle, state, id, planned))
+      .filter(
+        (id) =>
+          bundle.items[id] &&
+          !ownsItemOrEvolution(bundle, state.currentItemIds, id) &&
+          (!ANTI_HEAL.has(id) ||
+            !ownedAntiHeal ||
+            isRecipeComponentOf(bundle, ownedAntiHeal, id)) &&
+          canRecommendItem(bundle, state, id, planned)
+      )
       .sort((a, b) => manaPenalty(a) - manaPenalty(b))
     const measured = legal
       .filter((id) => pool.has(id))
@@ -68,14 +86,16 @@ export function counterSuggestions(
     .map((p) => p.name)
     .slice(0, 3)
     .join('/')
-  if (radar.enemyHealThreat >= 2) {
+  if (radar.enemyHealThreat >= 2 || team.highPriorityHealer) {
     const ally = team.allyAntiHealNames[0]
     choose(
       'antiHeal',
       '重伤克制',
       ally
         ? `队友【${ally}】已出重伤，可延后或省格；对方 ${healerNames}`
-        : `补全队缺重伤，克制 ${healerNames}`,
+        : ownedAntiHeal
+          ? '已有重伤散件，按需升级，针对 ' + healerNames
+          : '补全队缺重伤，克制 ' + healerNames,
       Boolean(ally)
     )
   }
@@ -97,14 +117,23 @@ export function counterSuggestions(
     const resistant = ap
       ? team.enemies.filter((p) => p.mrStacker)
       : team.enemies.filter((p) => p.armorStacker)
-    const frontlines = team.enemies.filter((p) => p.style === 'TANK')
-    if (frontlines.length >= 2 || resistant.length >= 2)
+    const frontlines = ctx.penetrationFrontlines
+    const stacked = (ap ? team.allyApCount : team.allyAdCount) >= 3 && resistant.length >= 1
+    if (frontlines.length >= 2 || resistant.length >= 2 || stacked || ctx.relevantResistance)
       choose(
         'penetration',
         '打坦穿透',
-        frontlines.length >= 2
-          ? `对抗敌方前排 ${frontlines.map((p) => p.name).join('/')}，考虑百分比穿透`
-          : `敌方 ${resistant.map((p) => p.name).join('/')} 堆${ap ? '魔抗' : '护甲'}，考虑百分比穿透`
+        stacked
+          ? '我方偏' +
+              (ap ? '法伤' : '物理') +
+              '，' +
+              resistant.map((p) => p.name).join('/') +
+              ' 已堆' +
+              (ap ? '魔抗' : '护甲') +
+              '，补对应穿透'
+          : frontlines.length >= 2
+            ? `对抗敌方前排 ${frontlines.join('/')}，考虑百分比穿透`
+            : `敌方 ${resistant.map((p) => p.name).join('/')} 堆${ap ? '魔抗' : '护甲'}，考虑百分比穿透`
       )
     else {
       const health = team.enemies.filter((p) => p.healthStacker)
@@ -131,6 +160,27 @@ export function counterSuggestions(
       '专治大爹',
       `防 ${ctx.fedBoss?.kills} 杀【${ctx.fedBossHero.name}】${physical ? '物理' : '法术'}爆发`
     )
+  }
+  if (
+    control &&
+    canRecommendItem(
+      bundle,
+      state,
+      control.itemId,
+      result.map((r) => r.itemId)
+    )
+  ) {
+    const prior = result.find((r) => r.itemId === control.itemId)
+    if (prior) {
+      prior.reason += '；' + control.reason
+      prior.control = control
+    } else
+      result.push({
+        itemId: control.itemId,
+        sourceTag: support ? '团队补位' : '防秒抗性',
+        reason: control.reason,
+        control
+      })
   }
   if (team.resistanceFocus.mr)
     choose(

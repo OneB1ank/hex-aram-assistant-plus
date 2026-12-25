@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { app } from 'electron'
 import type { ItemMeta, SeedBundle } from '@shared/types'
+import { buildGuideSamples } from '@shared/guideSamples'
 import { extractObservedTopShoes } from '@shared/seedMechanics'
 import {
   mapRawDatasetTables,
@@ -113,6 +114,12 @@ export async function materializeDatasetTables(
     items: nextItems,
     heroAugments: mapped.heroAugments,
     coreBuilds: mapped.coreBuilds,
+    guideSamples: buildGuideSamples(
+      raw.rawHeroItems,
+      raw.rawHeroSpells,
+      raw.rawHeroAugments,
+      raw.rawHighHeroAugments
+    ),
     ...recommendations
   }
 }

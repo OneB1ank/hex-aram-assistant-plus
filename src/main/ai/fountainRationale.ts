@@ -8,7 +8,8 @@ import type {
 import type { GlobalMatchContext } from './matchContext'
 import type { ScoredItem } from './dynamicItemScorer'
 import { augmentEffect } from './augmentItemRules'
-import { playerCombatProfile, type PlayerCombatProfile } from './teamCompAnalyzer'
+import type { ControlCounter } from './controlThreats'
+import { ANTI_HEAL, playerCombatProfile, type PlayerCombatProfile } from './teamCompAnalyzer'
 import { itemConstraint } from './itemConstraints'
 
 function shortName(value: string, maxLength: number): string {
@@ -59,7 +60,8 @@ export function computeFountainRationale(
   plan: readonly DynamicBuildStep[],
   scored: readonly ScoredItem[],
   required: readonly { itemId: string; reason: string }[],
-  antiHealTransition?: string
+  antiHealTransition?: string,
+  control?: ControlCounter
 ): FountainRationale | null {
   const first = firstTwoUnowned(plan)
   const hasTag = (tag: DynamicBuildStep['sourceTag']): DynamicBuildStep | undefined =>
@@ -73,6 +75,17 @@ export function computeFountainRationale(
     (killer
       ? state.enemyPlayers.find((player) => player.heroId === killer.heroId)?.kills
       : undefined)
+  if (control && first.some((step) => step.itemId === control.itemId)) {
+    const threats = context.team.control
+    const name =
+      (control.itemId === '3222' ? undefined : threats.suppression[0]) ?? threats.reducible[0]
+    const message = makeRationale(
+      'counter',
+      '防' + shortName(name, 4) + '，' + control.summary,
+      control.reason
+    )
+    if (message) return message
+  }
   const dangerousStep = hasTag('专治大爹') ?? hasTag('防秒抗性')
   if (dangerousHero && dangerousKills !== undefined && dangerousStep) {
     const magic =
@@ -101,11 +114,9 @@ export function computeFountainRationale(
   }
 
   const healStep = hasTag('重伤克制')
-  const hasAntiHeal = ['3033', '3165', '3075', '6609', '3123', '3916', '3076'].some((id) =>
-    state.currentItemIds.includes(id)
-  )
+  const hasAntiHeal = state.currentItemIds.some((id) => ANTI_HEAL.has(id))
   if (
-    context.threatRadar.enemyHealThreat >= 2 &&
+    (context.threatRadar.enemyHealThreat >= 2 || context.team.highPriorityHealer) &&
     context.team.allyAntiHealNames.length === 0 &&
     !hasAntiHeal &&
     (healStep || antiHealTransition)
@@ -148,14 +159,18 @@ export function computeFountainRationale(
   const tankCount = Math.max(
     context.threatRadar.enemyTankCount,
     context.threatRadar.enemyHealthStackers ?? 0,
-    (context.threatRadar.enemyArmorStackers ?? 0) + (context.threatRadar.enemyMrStackers ?? 0)
+    (context.effectiveStyle === 'AP'
+      ? context.threatRadar.enemyMrStackers
+      : context.threatRadar.enemyArmorStackers) ?? 0
   )
   if (tankCount >= 2 && tankStep) {
     const tanks = enemyNamesFor(
       bundle,
       state,
       (_hero, combat) =>
-        combat.style === 'TANK' || combat.healthStacker || combat.armorStacker || combat.mrStacker,
+        combat.style === 'TANK' ||
+        combat.healthStacker ||
+        (context.effectiveStyle === 'AP' ? combat.mrStacker : combat.armorStacker),
       (hero, player) =>
         player.itemIds.reduce(
           (strength, id) => {

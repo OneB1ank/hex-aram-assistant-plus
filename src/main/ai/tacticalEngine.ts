@@ -1,3 +1,4 @@
+import { enemyPurchaseNote } from './enemyPurchaseNote'
 import { planDynamicItems } from './dynamicItemPlanner'
 import { buildHeroDetailGuide } from '../data/synergyEngine'
 import { shoppingAvailability } from '@shared/augmentSelection'
@@ -7,7 +8,9 @@ import type { GameLiveState, SeedBundle, TacticalAdvice } from '@shared/types'
 import { computeStatAnvilFocus } from './augmentCombos'
 import { evaluateSituationalAugments } from './augmentScoring'
 import { analyzeMatchContext } from './matchContext'
-import { evaluateRerollAdvice } from './rerollAdvisor'
+import { evaluateRerollAdvice, rerollTier } from './rerollAdvisor'
+import { currentAugmentStage } from './scoringBaseline'
+import { observationsFor } from './mayhemEvidence'
 import { buildChampSelectBrief } from './champSelectBrief'
 
 export { evaluateSituationalAugments }
@@ -79,52 +82,106 @@ export function computeLocalTacticalAdvice(
       nextAugmentFocus: restriction,
       playstyleTips: [restriction]
     }
-  const availableArchetypes = buildRouteOptions(bundle, myHero, guide)
+  // The overlay never displays equipment while picking a card or a champion.
+  // The desktop guide and the simulator's full advice keep every field.
+  const draft =
+    state.connectionMode === 'lcu-champ-select' || state.simulatorScene === 'champ-select'
+  const showItems = !options.forHud || (!draft && shopping.status !== 'blocked')
+  const details = !options.forHud || (showItems && options.drawerOpen === true)
+  const availableArchetypes = details ? buildRouteOptions(bundle, myHero, guide) : []
   const activeArchetype = guide?.archetypes.find((a) => a.id === state.selectedArchetypeId) || null
 
   const {
+    purchaseOptions,
     recommendedShoe,
     dynamicBuildPlan,
     immediateNextItem,
     fountainShopping,
     fountainRationale,
     counterItemIds
-  } = planDynamicItems(bundle, state, guide, ctx, !options.forHud)
+  } = showItems
+    ? planDynamicItems(bundle, state, guide, ctx, !options.forHud, !details)
+    : {
+        purchaseOptions: undefined,
+        recommendedShoe: null,
+        dynamicBuildPlan: [],
+        immediateNextItem: null,
+        fountainShopping: undefined,
+        fountainRationale: null,
+        counterItemIds: []
+      }
 
+  // OCR can replace individual slots before the offer list catches up. Never
+  // recommend an invisible card, a stale duplicate or a card already taken.
+  const offerIds = state.candidateAugmentIds.filter(
+    (id, index, ids) =>
+      ids.indexOf(id) === index &&
+      !state.pickedAugmentIds.includes(id) &&
+      (!options.forHud ||
+        state.cardSlots.some(
+          (slot) => slot.augmentId === id && !state.unrecognizedCardSlots?.includes(slot.slotIndex)
+        ))
+  )
   const rawSituationalCandidates = evaluateSituationalAugments(
     bundle,
     state,
     heroId,
     threatRadar,
-    state.candidateAugmentIds,
+    offerIds,
     guide,
     ctx
   )
-  const offerRarities = new Set(
-    rawSituationalCandidates.map((c) => bundle.augments[c.augmentId]?.rarity)
+  const spentSlots = state.augmentSelection?.spentSlots
+  const upgrade = !!state.upgradeFirstReroll && !spentSlots?.length
+  const available = rawSituationalCandidates.filter(
+    (c, i) => !spentSlots?.includes(c.slotIndex ?? i)
   )
-  const excluded = new Set([...state.pickedAugmentIds, ...state.candidateAugmentIds])
+  const offerRarities = new Set(
+    available.map((c) => rerollTier(bundle.augments[c.augmentId]?.rarity ?? 'gold', upgrade))
+  )
+  const excluded = new Set([
+    ...state.pickedAugmentIds,
+    ...state.candidateAugmentIds,
+    ...(state.seenAugmentIds ?? [])
+  ])
   const referenceIds =
-    rawSituationalCandidates.length < 2
+    rawSituationalCandidates.length < 2 ||
+    !available.length ||
+    state.augmentSelection?.rerolls?.remaining === 0
       ? []
       : (guide?.augments || [])
           .filter(
             (s) =>
               s.games > 0 &&
+              !s.lowSample &&
               !excluded.has(s.augmentId) &&
               offerRarities.has(bundle.augments[s.augmentId]?.rarity)
           )
           .map((s) => s.augmentId)
   const referenceCandidates = referenceIds.length
     ? evaluateSituationalAugments(bundle, state, heroId, threatRadar, referenceIds, guide, ctx, {
-        includeRoutePreview: false
+        referenceOnly: true
       })
     : []
   const { annotatedCandidates: situationalCandidates, rerollAdvice } = evaluateRerollAdvice(
     bundle,
     state.pickedAugmentIds,
     rawSituationalCandidates,
-    referenceCandidates
+    referenceCandidates,
+    state.augmentSelection?.rerolls?.remaining,
+    {
+      spentSlots,
+      upgradeFirst: upgrade,
+      seenAugmentIds: state.seenAugmentIds,
+      roundIds:
+        referenceIds.length && bundle.mayhem
+          ? new Set(
+              observationsFor(bundle, heroId)?.stages[currentAugmentStage(state)].map(
+                (row) => row[0]
+              )
+            )
+          : undefined
+    }
   )
 
   const headline = activeArchetype
@@ -148,7 +205,9 @@ export function computeLocalTacticalAdvice(
     playstyleTips.push('敌方护盾较厚，AD 刺客/战士可考虑巨蛇之牙破盾')
   }
 
-  const anvilFocus = computeStatAnvilFocus(ctx, { bundle, state, pendingItems: dynamicBuildPlan })
+  const anvilFocus = details
+    ? computeStatAnvilFocus(ctx, { bundle, state, pendingItems: dynamicBuildPlan })
+    : undefined
 
   return {
     route,
@@ -162,7 +221,12 @@ export function computeLocalTacticalAdvice(
     immediateNextItem,
     fountainShopping,
     fountainRationale,
-    champSelectBrief: buildChampSelectBrief(bundle, guide, ctx, state),
+    purchaseOptions,
+    enemyPurchaseNote: details
+      ? enemyPurchaseNote(bundle, state, ctx, dynamicBuildPlan)
+      : undefined,
+    champSelectBrief:
+      !options.forHud || draft ? buildChampSelectBrief(bundle, guide, ctx, state) : undefined,
     dynamicBuildPlan,
     situationalCandidates,
     rerollAdvice,

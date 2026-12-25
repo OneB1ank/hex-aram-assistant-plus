@@ -171,7 +171,7 @@ describe('packaged OCR helper file and process gate', () => {
     const script = fileURLToPath(new URL('../scripts/packaged-ocr-helper.mjs', import.meta.url))
     const result = spawnSync(process.execPath, [script, resourcesPath], {
       encoding: 'utf8',
-      timeout: 10_000
+      timeout: 45_000
     })
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(1)

@@ -12,6 +12,7 @@ import {
   computeTier,
   fetchHeroMlolExtras
 } from './seedCatalogHelpers.mjs'
+import { buildGuideSamples } from '../src/shared/guideSamples.ts'
 import { enrichSeedBundle } from './seedExtensions.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -406,6 +407,12 @@ async function main() {
     coreBuilds,
     heroItems,
     heroAugmentItems,
+    guideSamples: buildGuideSamples(
+      rawHeroItems,
+      rawHeroSpells,
+      rawHeroAugments,
+      rawHighHeroAugments ?? {}
+    ),
     heroSpells
   }
 

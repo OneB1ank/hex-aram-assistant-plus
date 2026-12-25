@@ -10,6 +10,17 @@ function identity(value: unknown): string | null {
     : null
 }
 
+/** Event payloads only have a name. Apply the same single-player rules as
+ * findLocalPlayer({ summonerName: name }, [player]) without allocating arrays per event. */
+export function eventNameMatcher(player: PlayerIdentity) {
+  const legacy = identity(player.summonerName)
+  const strong = identity(player.riotId) || legacy
+  return (name: unknown): boolean => {
+    const key = identity(name)
+    return key !== null && key === (key.includes('#') ? strong : legacy)
+  }
+}
+
 /** Strong identity never falls back to a shared display name; every fallback must be unique. */
 export function findLocalPlayer<T extends PlayerIdentity>(
   active: PlayerIdentity | undefined,

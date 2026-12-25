@@ -116,6 +116,7 @@ vi.mock('../src/main/state/runtimeStore', () => ({
   notifyDiagnosticsReadinessChanged: vi.fn(),
   registerDiagnosticsBundleBuilder: vi.fn(),
   registerHudBoundsSyncTrigger: vi.fn(),
+  personalHistory: { stop: vi.fn(), onPhase: vi.fn() },
   cnStatsCollector: { stop: vi.fn(), suspend: vi.fn(), onPhase: vi.fn(), canSync: () => false },
   experimentalController: {
     stop: vi.fn(),

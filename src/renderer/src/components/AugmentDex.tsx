@@ -1,13 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Crown, Search, Sparkles } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Search } from 'lucide-react'
 import { matchesSearchQuery } from '@shared/pinyin'
-import { Input } from '@/components/ui/input'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { RARITY_BADGE, RARITY_LABEL } from './HeroGuide'
-import { TIER_STYLE } from './TierRadar'
-import type { AugmentMeta, AugmentRarity, AugmentReverseDetail, HeroMeta } from '@shared/types'
+import { isMayhem1624, mayhemNote, mayhemNotesUrl } from '@shared/mayhemPatch'
+import type {
+  AugmentHeroFit,
+  AugmentMeta,
+  AugmentRarity,
+  AugmentReverseDetail,
+  DatasetMetadata,
+  HeroMeta
+} from '@shared/types'
+import { useCatalogWindow } from '../hooks/catalogWindow'
+import { CatalogIcon } from './GuideElements'
+import { RARITY_LABEL } from './heroGuideStyles'
+import { findHeroFits, numberLabel, rateLabel, type HeroMetric } from './guideRows'
+import '../theme/dex.css'
 
 interface AugmentDexProps {
+  meta?: DatasetMetadata
   augments: Record<string, AugmentMeta>
   heroes: Record<string, HeroMeta>
   initialAugmentId?: string | null
@@ -15,7 +25,63 @@ interface AugmentDexProps {
   onJumpToHero: (heroId: string) => void
 }
 
+const order = { prismatic: 0, gold: 1, silver: 2 }
+const rarityLabels = { all: '全部品阶', prismatic: '棱彩', gold: '黄金', silver: '白银' }
+const pageSize = 12
+const byName = new Intl.Collator('zh-CN')
+const metricNames = {
+  games: '样本最多',
+  smoothedWinRate: '平滑胜率最高',
+  deltaWinRate: '相对基准最高'
+}
+
+function fitButton(
+  fit: AugmentHeroFit,
+  rank: number,
+  type: 'best' | 'trap' | 'all',
+  heroes: Record<string, HeroMeta>,
+  jump: (id: string) => void
+) {
+  const hero = heroes[fit.heroId]
+  if (!hero) return null
+  const css =
+    type === 'best'
+      ? 'p-2.5 rounded-lg'
+      : type === 'trap'
+        ? 'rounded-lg border-l-2 border-rose-500/25'
+        : 'rounded-lg'
+  const delta = Math.round(fit.deltaWinRate * 1000) / 10
+  return (
+    <button
+      key={fit.heroId}
+      type="button"
+      className={css + ' hb-dex-hero'}
+      title={hero.name + ' · 英雄基准 ' + rateLabel(hero.smoothedWinRate) + ' · 查看英雄攻略'}
+      onClick={() => jump(fit.heroId)}
+    >
+      <span className="hb-dex-rank">{rank}</span>
+      <CatalogIcon label={hero.name} src={hero.avatarUrl} kind="hero" />
+      <span className="hb-dex-fit-name">
+        <b>{hero.name}</b>
+        <small data-small={fit.games < 3000}>
+          {fit.games < 3000 && '小样本 · '}
+          {numberLabel(fit.games)} 场
+        </small>
+      </span>
+      <span className="hb-dex-tier">{hero.tier}</span>
+      <span className="hb-dex-values">
+        <b>{rateLabel(fit.smoothedWinRate)}</b>
+        <small data-sign={Math.sign(delta)} title="相对英雄基准，单位为百分点">
+          {delta > 0 ? '+' : ''}
+          {delta.toFixed(1)}
+        </small>
+      </span>
+    </button>
+  )
+}
+
 export const AugmentDex: React.FC<AugmentDexProps> = ({
+  meta,
   augments,
   heroes,
   initialAugmentId,
@@ -24,350 +90,374 @@ export const AugmentDex: React.FC<AugmentDexProps> = ({
 }) => {
   const [rarity, setRarity] = useState<'all' | AugmentRarity>('all')
   const [query, setQuery] = useState('')
+  const [changedOnly, setChangedOnly] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(initialAugmentId || null)
   const [detail, setDetail] = useState<AugmentReverseDetail | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [retry, setRetry] = useState(0)
+  const [all, setAll] = useState(false)
+  const [heroQuery, setHeroQuery] = useState('')
+  const [metric, setMetric] = useState<HeroMetric>('games')
+  const [page, setPage] = useState(0)
   const mainScrollRef = useRef<HTMLElement | null>(null)
-  const bestScrollRef = useRef<HTMLDivElement | null>(null)
-  const trapScrollRef = useRef<HTMLDivElement | null>(null)
-  useEffect(() => {
-    if (initialAugmentId) setSelectedId(initialAugmentId)
-  }, [initialAugmentId, focusSeq])
 
-  const filteredList = useMemo(() => {
-    const order: Record<AugmentRarity, number> = { prismatic: 0, gold: 1, silver: 2 }
-    return Object.values(augments)
-      .filter((a) => {
-        if (rarity !== 'all' && a.rarity !== rarity) return false
-        return matchesSearchQuery(query, {
-          name: a.name,
-          pinyinFull: a.pinyinFull,
-          pinyinInitials: a.pinyinInitials,
-          extraKeywords: a.desc
-        })
-      })
-      .sort((a, b) => order[a.rarity] - order[b.rarity] || a.name.localeCompare(b.name, 'zh-CN'))
-  }, [augments, rarity, query])
-
-  useEffect(() => {
-    if (!selectedId && filteredList.length > 0) {
-      setSelectedId(filteredList[0].id)
+  // Locale sorting is independent of the current query.
+  const catalog = useMemo(
+    () =>
+      Object.values(augments).sort(
+        (a, b) => order[a.rarity] - order[b.rarity] || byName.compare(a.name, b.name)
+      ),
+    [augments]
+  )
+  const notes = useMemo(() => {
+    const byId = new Map<string, string>()
+    if (isMayhem1624(meta)) {
+      for (const card of catalog) {
+        const note = mayhemNote(meta, card)
+        if (note) byId.set(card.id, note)
+      }
     }
-  }, [filteredList, selectedId])
+    return byId
+  }, [catalog, meta])
+  const changes = changedOnly && notes.size > 0
+  const note = detail && notes.get(detail.augment.id)
+  const filteredList = useMemo(
+    () =>
+      catalog.filter(
+        (a) =>
+          (!changes || notes.has(a.id)) &&
+          (rarity === 'all' || a.rarity === rarity) &&
+          matchesSearchQuery(query, {
+            name: a.name,
+            pinyinFull: a.pinyinFull,
+            pinyinInitials: a.pinyinInitials,
+            extraKeywords: notes.has(a.id) ? a.desc + ' ' + notes.get(a.id) : a.desc
+          })
+      ),
+    [catalog, rarity, query, changes, notes]
+  )
+  const list = useCatalogWindow(
+    filteredList.length,
+    query ? -1 : filteredList.findIndex((a) => a.id === selectedId),
+    rarity + ':' + changes + ':' + query,
+    focusSeq
+  )
+  useEffect(() => {
+    if (initialAugmentId) {
+      setQuery('')
+      setRarity('all')
+      setChangedOnly(false)
+      setSelectedId(initialAugmentId)
+      setAll(false)
+      setHeroQuery('')
+    }
+  }, [initialAugmentId, focusSeq])
+  useEffect(() => {
+    if (!selectedId || !augments[selectedId]) setSelectedId(catalog[0]?.id ?? null)
+  }, [catalog, selectedId, augments])
 
   useEffect(() => {
-    if (!selectedId) return
-    mainScrollRef.current?.scrollTo({ top: 0 })
-    bestScrollRef.current?.scrollTo({ top: 0 })
-    trapScrollRef.current?.scrollTo({ top: 0 })
+    if (!selectedId || !augments[selectedId]) {
+      setDetail(null)
+      return
+    }
     let current = true
+    setPage(0)
+    setFailed(false)
     setDetail(null)
     window.hexbuddy
       .getAugmentReverse(selectedId)
       .then((next) => {
-        if (current) setDetail(next)
+        if (!current) return
+        if (next?.augment.id === selectedId) setDetail(next)
+        else setFailed(true)
       })
       .catch(() => {
-        if (current) setDetail(null)
+        if (current) setFailed(true)
       })
     return () => {
       current = false
     }
-  }, [selectedId, augments])
+  }, [selectedId, augments, retry])
+
+  const matches = useMemo(
+    () =>
+      all && detail?.allHeroes ? findHeroFits(detail.allHeroes, heroes, heroQuery, metric) : [],
+    [all, detail, heroes, heroQuery, metric]
+  )
+  const pages = Math.max(1, Math.ceil(matches.length / pageSize))
+  const start = Math.min(page, pages - 1) * pageSize
+  useEffect(() => {
+    mainScrollRef.current?.scrollTo({ top: 0 })
+  }, [selectedId, all, start])
+
+  const choose = (id: string) => {
+    if (failed && id === selectedId) setRetry((n) => n + 1)
+    else setSelectedId(id)
+  }
 
   return (
-    <div className="flex-1 flex min-h-0">
-      {/* Left Rail: Full Augments Catalog */}
-      <aside className="w-72 lg:w-84 xl:w-92 shrink-0 border-r border-primary/18 bg-[#080e1a] flex flex-col min-h-0 h-full">
-        <div className="p-3 flex flex-col gap-2.5 border-b border-white/[0.06] bg-[#0a111f]">
-          <div className="relative">
-            <Search className="size-3.5 text-primary/75 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <Input
+    <div className="hb-dex">
+      <aside aria-label="强化列表">
+        <div className="hb-dex-controls">
+          <div className="hb-dex-label">
+            <h2>强化百科</h2>
+            <small>{filteredList.length} 项</small>
+            {notes.size > 0 && (
+              <button
+                type="button"
+                className="hb-dex-toggle"
+                aria-pressed={changes}
+                title="只看 26.24 调整与修复的强化"
+                onClick={() => {
+                  if (!changes && !notes.has(selectedId ?? '')) {
+                    const first = filteredList.find((a) => notes.has(a.id))
+                    if (first) choose(first.id)
+                  }
+                  setChangedOnly(!changes)
+                }}
+              >
+                本版改动
+              </button>
+            )}
+          </div>
+          <label className="hb-dex-search">
+            <Search size={15} aria-hidden />
+            <input
+              type="search"
+              aria-label="搜索强化"
+              placeholder="强化名、拼音或效果"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜海克斯名 / 效果词 / 拼音 (如 zghs, 暴击)"
-              className="h-7.5 pl-8 pr-3 bg-[#0f192b] border-primary/20 placeholder:text-[#7f93ad]"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing && filteredList[0])
+                  choose(filteredList[0].id)
+              }}
             />
-          </div>
-
-          <ToggleGroup
-            value={[rarity]}
-            onValueChange={(vals) => {
-              const next = vals[0] as 'all' | AugmentRarity | undefined
-              if (next) setRarity(next)
-            }}
-            className="grid grid-cols-4 w-full gap-1 bg-[#060b14] p-0.5 border-white/[0.06]"
-          >
-            {(
-              [
-                { key: 'all', label: '全部品阶' },
-                { key: 'prismatic', label: '棱彩' },
-                { key: 'gold', label: '黄金' },
-                { key: 'silver', label: '白银' }
-              ] as const
-            ).map((r) => (
-              <ToggleGroupItem
-                key={r.key}
-                value={r.key}
-                className="px-1 py-1 text-2xs justify-center"
-              >
-                {r.label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </div>
-
-        <div className="px-3.5 py-1.5 text-[11px] text-muted-foreground border-b border-white/[0.05] bg-[#070c16] flex justify-between tabular-nums">
-          <span>海克斯强化图鉴（共 {filteredList.length} 项）</span>
-          <span>点击反查天选英雄</span>
-        </div>
-
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-white/[0.045]">
-          {filteredList.map((aug) => {
-            const active = aug.id === selectedId
-            return (
+          </label>
+          <div className="hb-dex-filters">
+            {(Object.keys(rarityLabels) as (keyof typeof rarityLabels)[]).map((key) => (
               <button
-                key={aug.id}
-                onClick={() => setSelectedId(aug.id)}
-                className={`w-full px-3.5 py-2.5 flex items-center gap-3 text-left cursor-pointer transition ${
-                  active
-                    ? 'bg-gradient-to-r from-[#172742] via-[#132037] to-[#0d1729] border-l-2 border-l-primary'
-                    : 'hover:bg-[#101a2d]'
-                }`}
+                key={key}
+                type="button"
+                aria-pressed={rarity === key}
+                onClick={() => setRarity(key)}
               >
-                {aug.iconUrl ? (
-                  <img
-                    src={aug.iconUrl}
-                    alt={aug.name}
-                    loading="lazy"
-                    className={`w-9 h-9 rounded-lg bg-black/50 p-0.5 border shrink-0 ${
-                      active ? 'border-primary/55' : 'border-white/15'
-                    }`}
-                  />
-                ) : (
-                  <div className="w-9 h-9 rounded-lg bg-black/40 border border-white/10 shrink-0" />
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-semibold text-foreground truncate">
-                      {aug.name}
-                    </span>
-                    <span
-                      className={`text-[10px] px-1.5 rounded border shrink-0 ${RARITY_BADGE[aug.rarity]}`}
-                    >
-                      {RARITY_LABEL[aug.rarity]}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground truncate mt-0.5">{aug.desc}</p>
-                </div>
+                {rarityLabels[key]}
               </button>
-            )
-          })}
+            ))}
+          </div>
+        </div>
+        <div className="hb-window-list hb-dex-list" ref={list.ref} style={list.style}>
+          <span className="hb-row-size" aria-hidden />
+          {!filteredList.length && (
+            <div className="hb-blank">
+              没有匹配的强化
+              <button
+                className="hb-link"
+                type="button"
+                onClick={() => {
+                  setQuery('')
+                  setRarity('all')
+                  setChangedOnly(false)
+                }}
+              >
+                清空筛选
+              </button>
+            </div>
+          )}
+          {filteredList.slice(list.start, list.end).map((aug, index) => (
+            <button
+              type="button"
+              key={aug.id}
+              className="w-full px-3.5 hb-dex-choice"
+              data-hb-index={list.start + index}
+              title={aug.name + ' · ' + aug.desc}
+              aria-pressed={aug.id === selectedId}
+              onClick={() => choose(aug.id)}
+            >
+              <CatalogIcon src={aug.iconUrl} label={aug.name} />
+              <span className="hb-dex-name">
+                <span>
+                  <b>{aug.name}</b>
+                  <small data-rarity={aug.rarity}>{RARITY_LABEL[aug.rarity]}</small>
+                </span>
+                <small>{aug.desc}</small>
+              </span>
+            </button>
+          ))}
         </div>
       </aside>
-
-      {/* Right Stage: Fixed Augment Dossier Banner + 2 Independently Scrollable Columns */}
-      <main
-        ref={mainScrollRef}
-        className="flex-1 min-w-0 min-h-0 flex flex-col overflow-y-auto lg:overflow-hidden bg-[#060A12]"
-      >
-        {detail ? (
+      <main className="hb-dex-main" ref={mainScrollRef}>
+        {detail && detail.augment.id === selectedId ? (
           <>
-            {/* Fixed Editorial Augment Dossier Banner */}
-            <div
-              className={`shrink-0 px-5 py-4 border-b border-primary/18 flex flex-wrap items-center justify-between gap-4 ${
-                detail.augment.rarity === 'prismatic'
-                  ? 'rarity-frame-prismatic'
-                  : detail.augment.rarity === 'gold'
-                    ? 'rarity-frame-gold'
-                    : 'rarity-frame-silver'
-              }`}
-            >
-              <div className="flex items-start gap-3.5 max-w-3xl min-w-0">
-                {detail.augment.iconUrl && (
-                  <img
-                    src={detail.augment.iconUrl}
-                    alt={detail.augment.name}
-                    className="size-14 xl:size-16 rounded-xl bg-black/55 p-1 border border-white/20 shadow-lg shrink-0"
-                  />
-                )}
-                <div className="flex flex-col gap-1.5 min-w-0">
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    <h1 className="font-runeterra text-xl xl:text-2xl font-bold text-[#F0E6D2] tracking-tight">
-                      {detail.augment.name}
-                    </h1>
-                    <span
-                      className={`text-xs px-2.5 py-0.5 rounded-md border font-semibold ${
-                        RARITY_BADGE[detail.augment.rarity]
-                      }`}
-                    >
-                      {RARITY_LABEL[detail.augment.rarity]}阶强化
-                    </span>
-                  </div>
-                  <p className="text-xs xl:text-sm text-[#dce6f4] leading-relaxed">
-                    {detail.augment.desc}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-4 xl:gap-5 bg-[#070c16]/85 px-4 py-2.5 xl:px-5 xl:py-3 rounded-xl border border-white/12 tabular-nums shrink-0">
+            <header className="hb-dex-banner">
+              <CatalogIcon label={detail.augment.name} src={detail.augment.iconUrl} />
+              <div className="hb-dex-title">
                 <div>
-                  <div className="text-[11px] text-muted-foreground">全英雄合并观测胜率</div>
-                  <div className="text-lg xl:text-xl font-bold text-accent mt-0.5">
-                    {detail.avgWinRate === null
-                      ? '暂无样本'
-                      : `${(detail.avgWinRate * 100).toFixed(1)}%`}
-                  </div>
+                  <h1>{detail.augment.name}</h1>
+                  <small data-rarity={detail.augment.rarity}>
+                    {RARITY_LABEL[detail.augment.rarity]}
+                  </small>
                 </div>
-                <div className="h-8 w-px bg-white/10" />
-                <div>
-                  <div className="text-[11px] text-muted-foreground">总选取人次</div>
-                  <div className="text-lg xl:text-xl font-bold text-foreground mt-0.5">
-                    {detail.totalPickGames.toLocaleString()}
-                  </div>
-                </div>
+                <p>{detail.augment.desc}</p>
               </div>
-            </div>
-
-            {/* Best Abusers vs Worst Traps: Independent Fixed-Header Columns on lg+ */}
-            <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 lg:divide-x lg:divide-primary/14">
-              <section className="lg:col-span-7 flex min-h-0 min-w-0 flex-col bg-[#070b14] border-b border-primary/14 lg:border-b-0">
-                <div className="px-4 py-2.5 border-b border-white/[0.07] bg-[#0b1220] flex items-baseline justify-between gap-2 flex-wrap shrink-0">
-                  <h2 className="text-xs xl:text-sm font-semibold text-[#F0E6D2] flex items-center gap-2">
-                    <Crown className="size-4 text-accent shrink-0" />
-                    <span>Top 10 天选适配英雄（点击跳转英雄出装）</span>
-                  </h2>
-                  <span className="text-[11px] text-muted-foreground">
-                    按平滑胜率及相对英雄基准差排序，非选择收益；pp 为百分点
-                  </span>
-                </div>
-
-                <div
-                  ref={bestScrollRef}
-                  className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain p-3.5 xl:p-4"
+              <div className="hb-dex-stat">
+                <span>全英雄观测胜率</span>
+                <b>{detail.avgWinRate === null ? '暂无样本' : rateLabel(detail.avgWinRate)}</b>
+              </div>
+              <div className="hb-dex-stat">
+                <span>总选取人次</span>
+                <b>{numberLabel(detail.totalPickGames)}</b>
+              </div>
+            </header>
+            {note && (
+              <div className="hb-dex-change">
+                <a
+                  href={mayhemNotesUrl}
+                  className="hb-link"
+                  target="_blank"
+                  rel="noreferrer"
+                  title="在浏览器中打开 Riot 官方版本公告"
+                  onClick={(event) => {
+                    event.preventDefault()
+                    void window.hexbuddy.openExternal(mayhemNotesUrl)
+                  }}
                 >
-                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-2.5">
-                    {detail.bestHeroes.map((fit, idx) => {
-                      const h = heroes[fit.heroId]
-                      if (!h) return null
-                      return (
-                        <button
-                          key={fit.heroId}
-                          onClick={() => onJumpToHero(fit.heroId)}
-                          className="p-2.5 rounded-lg bg-[#0d1627] hover:bg-[#14223a] border border-primary/18 hover:border-accent/45 flex items-center justify-between gap-2.5 text-left cursor-pointer transition"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span
-                              className={`text-xs font-bold w-5 text-center tabular-nums rounded py-0.5 shrink-0 ${
-                                idx === 0
-                                  ? 'bg-primary/20 text-secondary-foreground'
-                                  : idx < 3
-                                    ? 'text-primary'
-                                    : 'text-muted-foreground'
-                              }`}
-                            >
-                              {idx + 1}
-                            </span>
-                            <img
-                              src={h.avatarUrl}
-                              alt={h.name}
-                              className="w-9 h-9 rounded-lg border border-primary/35 shrink-0"
-                            />
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                <span className="text-xs font-semibold text-foreground truncate">
-                                  {h.name}
-                                </span>
-                                <span
-                                  className={`text-[10px] px-1 rounded border shrink-0 ${TIER_STYLE[h.tier]}`}
-                                >
-                                  {h.tier}
-                                </span>
-                              </div>
-                              <div className="text-[11px] text-muted-foreground tabular-nums">
-                                样本 {fit.games.toLocaleString()} 局
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="text-right shrink-0 tabular-nums">
-                            <div className="text-xs font-bold text-foreground">
-                              {(fit.smoothedWinRate * 100).toFixed(1)}%
-                            </div>
-                            <div className="text-[11px] font-semibold text-accent">
-                              {fit.deltaWinRate >= 0 ? '+' : ''}
-                              {(fit.deltaWinRate * 100).toFixed(1)}pp
-                            </div>
-                          </div>
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-              </section>
-
-              <section className="lg:col-span-5 flex min-h-0 min-w-0 flex-col bg-gradient-to-b from-rose-950/20 via-[#070b14] to-[#070b14]">
-                <div className="px-4 py-2.5 border-b border-rose-500/18 bg-[#120b14] flex items-center gap-2 shrink-0">
-                  <AlertTriangle className="size-4 text-rose-400 shrink-0" />
-                  <h2 className="text-xs xl:text-sm font-semibold text-rose-200">
-                    千万慎拿 · 该海克斯避坑英雄榜
-                  </h2>
-                </div>
-
-                <div
-                  ref={trapScrollRef}
-                  className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain p-3.5 xl:p-4"
-                >
-                  {detail.trapHeroes.length === 0 ? (
-                    <p className="text-xs text-muted-foreground py-6 leading-relaxed">
-                      该海克斯通用性极佳，暂无高频选出且胜率大幅暴跌的英雄。
-                    </p>
-                  ) : (
-                    <div className="flex flex-col gap-2">
-                      {detail.trapHeroes.map((fit) => {
-                        const h = heroes[fit.heroId]
-                        if (!h) return null
-                        return (
-                          <button
-                            key={fit.heroId}
-                            onClick={() => onJumpToHero(fit.heroId)}
-                            className="w-full p-2.5 rounded-lg bg-[#090f1b]/90 hover:bg-[#131d30] border border-rose-500/25 hover:border-rose-400/50 flex items-center justify-between gap-2 text-left cursor-pointer transition"
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <img
-                                src={h.avatarUrl}
-                                alt={h.name}
-                                className="w-8.5 h-8.5 rounded-lg border border-rose-500/35 shrink-0"
-                              />
-                              <div className="min-w-0">
-                                <div className="text-xs font-semibold text-foreground truncate">
-                                  {h.name}
-                                </div>
-                                <div className="text-[11px] text-muted-foreground tabular-nums">
-                                  持有样本 {fit.games.toLocaleString()} 局
-                                </div>
-                              </div>
-                            </div>
-                            <div className="text-right shrink-0 tabular-nums">
-                              <div className="text-xs font-bold text-rose-400">
-                                {(fit.deltaWinRate * 100).toFixed(1)}pp
-                              </div>
-                              <div className="text-[11px] text-muted-foreground">
-                                平滑 {(fit.smoothedWinRate * 100).toFixed(1)}%
-                              </div>
-                            </div>
-                          </button>
-                        )
-                      })}
-                    </div>
+                  26.24 公告 ↗
+                </a>
+                <span>{note}</span>
+              </div>
+            )}
+            <div className="hb-dex-body">
+              <div className="hb-dex-tools">
+                <div className="hb-dex-filters">
+                  <button type="button" aria-pressed={!all} onClick={() => setAll(false)}>
+                    重点英雄
+                  </button>
+                  {detail.allHeroes && (
+                    <button type="button" aria-pressed={all} onClick={() => setAll(true)}>
+                      全部英雄 · {detail.allHeroes.length}
+                    </button>
                   )}
                 </div>
-              </section>
+                {all && detail.allHeroes && (
+                  <div className="hb-dex-lookup">
+                    <label className="hb-dex-search">
+                      <Search size={15} aria-hidden />
+                      <input
+                        type="search"
+                        aria-label="在强化样本中查英雄"
+                        placeholder="英雄、称号或拼音"
+                        value={heroQuery}
+                        onChange={(event) => {
+                          setHeroQuery(event.target.value)
+                          setPage(0)
+                        }}
+                      />
+                    </label>
+                    <select
+                      aria-label="英雄样本排序"
+                      value={metric}
+                      onChange={(event) => {
+                        const key = event.currentTarget.value
+                        if (
+                          key === 'games' ||
+                          key === 'smoothedWinRate' ||
+                          key === 'deltaWinRate'
+                        ) {
+                          setMetric(key)
+                          setPage(0)
+                        }
+                      }}
+                    >
+                      {(Object.keys(metricNames) as HeroMetric[]).map((key) => (
+                        <option value={key} key={key}>
+                          {metricNames[key]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+              <p className="hb-dex-note">
+                国服单卡 ·
+                右侧为平滑胜率和相对英雄基准的差值（百分点）。排名靠前也可能低于基准，差值不代表选择收益。
+              </p>
+              {all && detail.allHeroes ? (
+                <section className="hb-section">
+                  <div className="hb-dex-pages">
+                    <span>匹配 {matches.length} 位 · 至少 80 场</span>
+                    {pages > 1 && (
+                      <div>
+                        <button
+                          type="button"
+                          aria-label="上一页英雄"
+                          disabled={start === 0}
+                          onClick={() => setPage((n) => n - 1)}
+                        >
+                          <ChevronLeft size={15} />
+                        </button>
+                        <span>
+                          {start / pageSize + 1} / {pages}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="下一页英雄"
+                          disabled={start + pageSize >= matches.length}
+                          onClick={() => setPage((n) => n + 1)}
+                        >
+                          <ChevronRight size={15} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <div className="hb-dex-all">
+                    {matches
+                      .slice(start, start + pageSize)
+                      .map((fit, i) => fitButton(fit, start + i + 1, 'all', heroes, onJumpToHero))}
+                  </div>
+                  {!matches.length && <p className="hb-blank">没有符合条件的英雄样本。</p>}
+                </section>
+              ) : (
+                <div className="hb-dex-columns">
+                  <section className="hb-section">
+                    <h2>综合排名{detail.bestHeroes.length === 10 && ' Top 10'}</h2>
+                    {detail.bestHeroes.map((fit, i) =>
+                      fitButton(fit, i + 1, 'best', heroes, onJumpToHero)
+                    )}
+                    {!detail.bestHeroes.length && (
+                      <p className="hb-blank">暂无达到 80 场的英雄样本。</p>
+                    )}
+                  </section>
+                  <section className="hb-section">
+                    <h2>慎选英雄</h2>
+                    {detail.trapHeroes.map((fit, i) =>
+                      fitButton(fit, i + 1, 'trap', heroes, onJumpToHero)
+                    )}
+                    {!detail.trapHeroes.length && (
+                      <p className="hb-blank">暂无高频选出且胜率低于基准至少 2 个百分点的记录。</p>
+                    )}
+                  </section>
+                </div>
+              )}
+              <p className="hb-dex-note">
+                {!all && '综合排名参考基准差与胜率。慎选需至少 150 场且低于基准至少 2 个百分点。'}
+                不到 3,000 场标记为小样本。点击英雄查看出装与强化。
+              </p>
             </div>
           </>
         ) : (
-          <div className="p-6 text-xs text-muted-foreground flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-primary" />
-            <span>点击左侧任意海克斯查看天选适配英雄...</span>
+          <div className="hb-dex-idle" role="status">
+            {failed && (
+              <div>
+                强化详情读取失败。
+                <button type="button" className="hb-link" onClick={() => setRetry((n) => n + 1)}>
+                  重新加载
+                </button>
+              </div>
+            )}
+            <p>点击左侧任意海克斯查看适配英雄。</p>
           </div>
         )}
       </main>

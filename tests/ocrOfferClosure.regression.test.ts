@@ -33,6 +33,7 @@ vi.mock('../src/main/window/windowManager', () => ({
   updateElevationMismatchWarning: vi.fn()
 }))
 vi.mock('../src/main/ocr/win32ScreenCapture', () => ({
+  releaseCaptureBuffers: vi.fn(),
   captureDesktopFallbackImage: mocks.readFrame,
   captureWin32RegionBgra: vi.fn(),
   cropBgraSubRegion: () => null,

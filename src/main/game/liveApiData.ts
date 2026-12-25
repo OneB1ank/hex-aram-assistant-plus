@@ -5,7 +5,7 @@ import type {
   AllyPlayerLiveInfo,
   EnemyPlayerLiveInfo
 } from '@shared/types'
-import { findLocalPlayer } from './liveIdentity'
+import { eventNameMatcher, findLocalPlayer } from './liveIdentity'
 import { normalizeCritChance } from '@shared/liveStats'
 
 export interface RawLivePlayer {
@@ -50,10 +50,14 @@ export function resolveHeroIdFromPlayer(
   p: RawLivePlayer,
   heroes: Record<string, HeroMeta>
 ): string | null {
+  return matchHero(p, Object.values(heroes))
+}
+
+function matchHero(p: RawLivePlayer, catalog: HeroMeta[]): string | null {
   const rawAlias = p.rawChampionName?.replace(/^game_character_displayname_/i, '').toLowerCase()
   const cname = p.championName?.trim()
   return (
-    Object.values(heroes).find(
+    catalog.find(
       (h) =>
         (rawAlias && h.alias.toLowerCase() === rawAlias) ||
         (cname && (h.name === cname || h.title === cname || h.alias === cname))
@@ -98,13 +102,23 @@ export function readLiveSignals(
   }
   const spells = me?.summonerSpells
   let lastCombatEventAt: number | null = null
-  for (const event of data.events?.Events ?? []) {
-    if (event.EventName !== 'ChampionKill' || !Number.isFinite(event.EventTime)) continue
-    const names = [event.KillerName, ...(event.Assisters ?? [])].filter(
-      (name): name is string => typeof name === 'string'
-    )
-    if (me && names.some((name) => findLocalPlayer({ summonerName: name }, [me]) === me)) {
-      lastCombatEventAt = Math.max(lastCombatEventAt ?? 0, event.EventTime ?? 0)
+  if (me) {
+    const matches = eventNameMatcher(me)
+    const events = data.events?.Events ?? []
+    // Events normally arrive oldest first. Late or reordered entries still count.
+    for (let i = events.length - 1; i >= 0; i--) {
+      const event = events[i]
+      const at = event.EventTime
+      if (
+        event.EventName !== 'ChampionKill' ||
+        at === undefined ||
+        !Number.isFinite(at) ||
+        (lastCombatEventAt !== null && at <= lastCombatEventAt)
+      )
+        continue
+      if (matches(event.KillerName) || event.Assisters?.some(matches)) {
+        lastCombatEventAt = Math.max(0, at)
+      }
     }
   }
   const summonerSpells = [spells?.summonerSpellOne, spells?.summonerSpellTwo]
@@ -127,10 +141,11 @@ export function readLiveRoster(
   me: RawLivePlayer | undefined,
   heroes: Record<string, HeroMeta>
 ) {
+  const catalog = Object.values(heroes)
   const allies: AllyPlayerLiveInfo[] = []
   const enemies: EnemyPlayerLiveInfo[] = []
   for (const player of data.allPlayers ?? []) {
-    const heroId = resolveHeroIdFromPlayer(player, heroes)
+    const heroId = matchHero(player, catalog)
     if (!heroId) continue
     const kills = Math.max(0, player.scores?.kills ?? 0)
     const deaths = Math.max(0, player.scores?.deaths ?? 0)
@@ -148,6 +163,7 @@ export function readLiveRoster(
   }
   enemies.sort((a, b) => b.kills - a.kills)
   let lastKillerHeroId: string | null = null
+  const isMe = me && eventNameMatcher(me)
   let latestDeathAt = -1
   for (const event of data.events?.Events ?? []) {
     if (
@@ -160,15 +176,14 @@ export function readLiveRoster(
       event.EventTime < 0 ||
       (typeof data.gameData?.gameTime === 'number' &&
         data.gameData.gameTime - event.EventTime > 90) ||
-      findLocalPlayer({ summonerName: event.VictimName }, [me]) !== me
+      !isMe?.(event.VictimName)
     )
       continue
     const at = event.EventTime ?? -1
     if (at < latestDeathAt) continue
     const killer = findLocalPlayer({ summonerName: event.KillerName }, data.allPlayers ?? [])
     // A tower, minion or an unresolved player must not retain a previous champion's identity.
-    lastKillerHeroId =
-      killer && killer.team !== me.team ? resolveHeroIdFromPlayer(killer, heroes) : null
+    lastKillerHeroId = killer && killer.team !== me.team ? matchHero(killer, catalog) : null
     latestDeathAt = at
   }
   return { allyPlayers: allies, enemyPlayers: enemies, lastKillerHeroId }

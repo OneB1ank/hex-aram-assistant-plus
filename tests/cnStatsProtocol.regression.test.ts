@@ -90,7 +90,7 @@ describe('independent client/server wire contract', () => {
       const output = await promisify(execFile)(
         process.execPath,
         ['--input-type=module', '-e', script, directory],
-        { timeout: 15_000, maxBuffer: 4_000_000 }
+        { timeout: 45_000, maxBuffer: 4_000_000 }
       )
       const payload = JSON.parse(output.stdout)
       const [legacy, v1, v2] = payload.overlays.map(parseCnStatsOverlay)

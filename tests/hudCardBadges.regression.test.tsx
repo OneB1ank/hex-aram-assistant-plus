@@ -60,9 +60,9 @@ function badge(
 
 describe('Tier 1 compact spatial card badges', () => {
   it.each([
-    [0.048, '+4.8%', 'text-[#5CF2E5]'],
-    [-0.012, '-1.2%', 'text-rose-300'],
-    [0, '+0.0%', 'text-[#94A3B8]']
+    [0.048, '+4.8点', 'text-[#5CF2E5]'],
+    [-0.012, '-1.2点', 'text-rose-300'],
+    [0, '+0.0点', 'text-[#94A3B8]']
   ])(
     'formats a hero-relative win-rate delta of %s',
     (deltaFromHero, expectedText, expectedTone) => {
@@ -75,7 +75,7 @@ describe('Tier 1 compact spatial card badges', () => {
       )
       expect(treeText(metric)).toBe(expectedText)
       expect(metric.props.className).toContain(expectedTone)
-      expect(metric.props['aria-label']).toBe(`较英雄基础胜率 ${expectedText}`)
+      expect(metric.props['aria-label']).toBe(`单卡较英雄基础胜率 ${expectedText}`)
       expect(treeText(tree)).not.toMatch(/推荐分|56\.8分|基准|局势|规则[+-]/)
     }
   )
@@ -123,6 +123,33 @@ describe('Tier 1 compact spatial card badges', () => {
       false
     )
     expect(treeElements(tree).filter((node) => node.props.title !== undefined)).toHaveLength(0)
+  })
+
+  it('labels single games by mechanism hints and does not repeat an absent sample', () => {
+    const rule = {
+      comboName: '技能暴击',
+      comboPartnerName: '灵魂虹吸',
+      comboBasis: 'mechanism' as const
+    }
+    const compact = treeText(badge(rule))
+    expect(compact).toContain('机制推断')
+    expect(compact).toContain('单卡 5.2k场')
+    const missing = treeText(
+      badge({ ...rule, statistics: null, referenceOnly: true, lowSampleRelative: true }, 'detailed')
+    )
+    expect(missing.match(/暂无样本/g)).toHaveLength(1)
+    expect(missing).not.toContain('小样本参考')
+    expect(missing).toContain('仅供机制参考')
+    const avoid = SpatialCardBadge({
+      meta: PREVIEW_AUGMENT,
+      ev: { ...PREVIEW_CANDIDATE, isRecommendedPick: false },
+      isBest: false,
+      isTrap: true,
+      opacityMode: 'glass',
+      densityMode: 'compact'
+    }) as React.ReactElement
+    expect(treeText(avoid)).toContain('避坑')
+    expect(treeText(avoid)).not.toContain('爽局质变')
   })
 
   it('adds one truncated detail row containing only the first reason and optional route title', () => {

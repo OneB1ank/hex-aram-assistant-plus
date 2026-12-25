@@ -86,9 +86,9 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
 
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div>
-              <div className="text-xs font-medium text-foreground">卡片信息精简度</div>
+              <div className="text-xs font-medium text-foreground">选卡信息密度</div>
               <p className="text-2xs text-muted-foreground">
-                精简推荐档展示首选/避坑标签、英雄相对胜率差与行动提示；详细档补充核心理由和路线预览
+                两档都显示联动搭档、样本和行动建议。详细档还显示来源、分轮、分段和出装路线。
               </p>
             </div>
             <ToggleGroup
@@ -105,7 +105,7 @@ export const HudAppearanceSection: React.FC<HudAppearanceSectionProps> = ({
 
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div>
-              <div className="text-xs font-medium text-foreground">局内三选一贴标位置</div>
+              <div className="text-xs font-medium text-foreground">局内选卡贴标位置</div>
               <p className="text-2xs text-muted-foreground">
                 上下两档均严格避开卡片中央标题识屏区，杜绝自我遮挡
               </p>

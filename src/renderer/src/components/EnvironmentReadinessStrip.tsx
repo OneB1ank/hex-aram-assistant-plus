@@ -242,7 +242,7 @@ export const EnvironmentReadinessStrip: React.FC<EnvironmentReadinessStripProps>
         </Button>
       </div>
       <span className="hidden sm:inline text-[10px] tracking-wide text-muted-foreground/70 shrink-0">
-        100% 纯只读 · 无内存侵入
+        海克斯大乱斗 · 本地攻略
       </span>
     </footer>
   )

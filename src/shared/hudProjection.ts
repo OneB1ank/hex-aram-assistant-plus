@@ -45,6 +45,7 @@ export function buildHudStateProjectionKey(state: GameLiveState, hudDrawerOpen: 
     allies: state.allyHeroIds,
     bench: state.benchHeroIds,
     enemies: state.enemyHeroIds,
+    enemyPurchases: detailed ? state.enemyPurchases : undefined,
     enemyPlayers: livePlayerProjection(state.enemyPlayers, detailed),
     allyPlayers:
       detailed || hasHudOffer(state) ? livePlayerProjection(state.allyPlayers ?? []) : '',
@@ -69,6 +70,8 @@ export function buildHudStateProjectionKey(state: GameLiveState, hudDrawerOpen: 
     missing: state.unrecognizedCardSlots,
     total: state.offerTotalSlots,
     selection: state.augmentSelection,
+    seen: state.seenAugmentIds,
+    upgrade: state.upgradeFirstReroll,
     windowKind: state.targetWindowKind,
     windowContext: state.hudWindowContext,
     drawer: hudDrawerOpen

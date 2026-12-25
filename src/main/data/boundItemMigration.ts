@@ -27,5 +27,9 @@ export function restoreBoundItemEvidence(
       })
     }
   }
-  return { ...cached, heroAugmentItems }
+  return {
+    ...cached,
+    heroAugmentItems,
+    guideSamples: cached.guideSamples ?? bundled.guideSamples
+  }
 }

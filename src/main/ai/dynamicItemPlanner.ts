@@ -1,3 +1,4 @@
+import { purchaseChoices, purchaseReason } from './purchaseEvidence'
 import { augmentItemSynergy } from './augmentItemSynergy'
 import { counterSuggestions } from './counterItemPlanner'
 import type {
@@ -10,7 +11,7 @@ import type {
 import type { GlobalMatchContext } from './matchContext'
 import { shoppingAvailability } from '@shared/augmentSelection'
 import { itemFitsStyle, selectBoundFirstItem } from '../data/boundItemSelection'
-import { canRecommendItem, ownsItemOrEvolution, completedItemIds } from './itemConstraints'
+import { createItemEligibility, ownsItemOrEvolution, completedItemIds } from './itemConstraints'
 import { pickedItemRequirements } from './augmentItemRules'
 import {
   buildLegalItemPool,
@@ -18,7 +19,7 @@ import {
   isDerivedBuildPath,
   selectPrimaryBuildPath
 } from './heroItemPool'
-import { CLOSE_COMBAT_RANGED_IDS } from './teamCompAnalyzer'
+import { ANTI_HEAL, CLOSE_COMBAT_RANGED_IDS } from './teamCompAnalyzer'
 import { scoreDynamicItemPool } from './dynamicItemScorer'
 import { computeEffectiveItemCost, planFountainSubItems } from './subItemPlanner'
 import { computeFountainRationale } from './fountainRationale'
@@ -28,12 +29,14 @@ export function planDynamicItems(
   state: GameLiveState,
   guide: HeroDetailGuide | null,
   ctx: GlobalMatchContext,
-  includeFountainShopping = true
+  includeFountainShopping = true,
+  nextItemOnly = false
 ) {
   const { myHero, threatRadar, route } = ctx
   const shopping = shoppingAvailability(state)
   const activeArchetype = guide?.archetypes.find((a) => a.id === state.selectedArchetypeId) ?? null
   const ownedSet = new Set(state.currentItemIds)
+  const eligible = createItemEligibility(bundle, state)
   const gold = state.currentGold ?? 1400
 
   const isEffectiveAp = ctx.effectiveStyle === 'AP' || ctx.effectiveStyle === 'SUPPORT'
@@ -56,10 +59,11 @@ export function planDynamicItems(
       !myHero.roles.includes('mage'))
   const defensiveBootShare = (bootId: '3111' | '3047'): number =>
     myHero?.topShoes?.find((row) => row.itemId === bootId)?.pickRate ?? 0
+  const reducible = ctx.team.control.reducible
   const allowMrBootOverride =
     isFrontlineBootUser ||
     defensiveBootShare('3111') >= 0.18 ||
-    (threatRadar.enemyApRatio >= 0.78 && (threatRadar.enemyCcThreat ?? 0) >= 4)
+    (threatRadar.enemyApRatio >= 0.78 && reducible.length >= 4)
   const allowArmorBootOverride =
     isFrontlineBootUser ||
     defensiveBootShare('3047') >= 0.18 ||
@@ -69,13 +73,16 @@ export function planDynamicItems(
   if (
     ctx.enemies.length >= 3 &&
     allowMrBootOverride &&
-    (threatRadar.mrFocus || (threatRadar.enemyCcThreat ?? 0) >= 3) &&
+    (threatRadar.mrFocus || reducible.length >= 3) &&
     bundle.items['3111']
   ) {
     recommendedShoe = {
       itemId: '3111',
       owned: ownedSet.has('3111'),
-      reason: `防敌方 ${Math.round(threatRadar.enemyApRatio * 100)}% 高法伤与控制`
+      reason:
+        reducible.length >= 3
+          ? '韧性可缩短 ' + reducible.slice(0, 2).join('/') + ' 等人的控制，压制和浮空除外'
+          : '敌方法伤估计占 ' + Math.round(threatRadar.enemyApRatio * 100) + '%，补魔抗'
     }
   } else if (
     ctx.enemies.length >= 3 &&
@@ -148,7 +155,7 @@ export function planDynamicItems(
       if (sourceTag === '专治大爹' || sourceTag === '防秒抗性') existing.sourceTag = sourceTag
       return
     }
-    if (!canRecommendItem(bundle, state, itemId, [...planMap.keys()])) return
+    if (!eligible(itemId, [...planMap.keys()])) return
     const totalCost = bundle.items[itemId].totalGold || 3000
     const owned = ownsItemOrEvolution(bundle, state.currentItemIds, itemId)
     const cost = computeEffectiveItemCost(bundle, itemId, state.currentItemIds)
@@ -203,7 +210,7 @@ export function planDynamicItems(
     // Auto global推演: augment-bound pivot items + inferred build trajectory + standard core
     for (const pst of pickedAugStats) {
       const bound = selectBoundFirstItem(
-        pst.boundItems?.filter((row) => canRecommendItem(bundle, state, row.itemId)),
+        pst.boundItems?.filter((row) => eligible(row.itemId)),
         route.style,
         bundle
       )
@@ -272,20 +279,21 @@ export function planDynamicItems(
       pushStep(sit.itemId, '常规核心', bundle.items[sit.itemId]?.brief || '后期补强神装')
   }
 
-  if (recommendedShoe && !canRecommendItem(bundle, state, recommendedShoe.itemId))
-    recommendedShoe = null
+  if (recommendedShoe && !eligible(recommendedShoe.itemId)) recommendedShoe = null
   const requiredIds = requirements.required.map((row) => row.itemId)
   const urgentCounterIds = counters
     .filter(
       (row) =>
         !row.defer &&
-        (ctx.fedBoss !== null ||
+        ((row.control?.itemId === '3139' && ctx.team.control.suppression.length > 0) ||
+          ctx.fedBoss !== null ||
           ctx.threatRadar.enemyHealThreat >= 3 ||
           ctx.threatRadar.enemyTankCount >= 3 ||
           ctx.enemyShieldThreat >= 3)
     )
     .map((row) => row.itemId)
-  const contextualIds: string[] = []
+  const control = counters.find((row) => !row.defer && row.control)?.control
+  const contextualIds: string[] = control ? [control.itemId] : []
   const heroId = myHero?.id ?? state.myHeroId ?? ''
   if (
     ctx.meleeBrawlLobby &&
@@ -319,7 +327,7 @@ export function planDynamicItems(
   ) {
     contextualIds.push('6695')
   }
-  if (ctx.threatRadar.enemyTankCount >= 2 || ctx.enemyArmorStackers + ctx.enemyMrStackers >= 2) {
+  if (ctx.penetrationFrontlines.length >= 2 || ctx.relevantResistance) {
     if (route.style.startsWith('AD_')) {
       contextualIds.push('3036', '3033')
     }
@@ -332,8 +340,28 @@ export function planDynamicItems(
     state,
     route.style,
     [...requiredIds, ...augmentSynergy.map((row) => row.itemId)],
-    contextualIds
+    contextualIds,
+    eligible
   )
+  const purchaseOptions =
+    shopping.status === 'blocked'
+      ? []
+      : purchaseChoices(
+          bundle,
+          state,
+          heroId,
+          route.style,
+          state.myHeroId === heroId ? eligible : undefined
+        )
+  const lead = purchaseOptions[0]
+  const observedCore =
+    lead?.order &&
+    lead.games >= 1000 &&
+    !activeArchetype &&
+    route.source !== 'manual' &&
+    !urgentCounterIds.length
+      ? lead
+      : undefined
   const previousPlan = new Map(planMap)
   const ownedCompleted = completedItemIds(bundle, state.currentItemIds)
   const ownedSteps: DynamicBuildStep[] = ownedCompleted.map((itemId) => ({
@@ -350,32 +378,37 @@ export function planDynamicItems(
     bundle,
     state,
     context: ctx,
+    eligible,
     style: route.style,
-    candidateIds: [...new Set([...previousPlan.keys(), ...legalPool])],
+    candidateIds: [
+      ...new Set([...previousPlan.keys(), ...legalPool, ...(observedCore?.order ?? [])])
+    ],
     requiredIds,
     preferredIds: augmentSynergy.map((row) => row.itemId),
     preferredAugmentItems: augmentSynergy.map(({ itemId, augmentId }) => ({ itemId, augmentId })),
     contextualIds,
     priorityIds: urgentCounterIds,
-    baselineIds: baseCore,
-    take: Math.max(0, 5 - ownedCompleted.length)
+    control,
+    baselineIds: observedCore?.order
+      ? [observedCore.itemId, ...observedCore.order.filter((id) => id !== observedCore.itemId)]
+      : baseCore,
+    purchase: observedCore,
+    take: Math.min(nextItemOnly ? 1 : 5, Math.max(0, 5 - ownedCompleted.length))
   })
   for (const row of scored) {
     const existing = previousPlan.get(row.itemId)
     const archetypeItem = activeArchetype?.recommendedItems.includes(row.itemId) ?? false
     const counterItem = counters.find((counter) => counter.itemId === row.itemId)
-    if (archetypeItem) {
+    if (archetypeItem && !counterItem?.control) {
       row.sourceTag = '流派定制'
       row.reason = `流派【${activeArchetype?.title ?? ''}】机制参考`
       if (existing) {
         existing.sourceTag = row.sourceTag
         existing.reason = row.reason
       }
-    } else if (existing && counterItem) {
+    } else if (counterItem && !counterItem.defer && !requiredIds.includes(row.itemId)) {
       row.sourceTag = counterItem.sourceTag
       row.reason = counterItem.reason
-      existing.sourceTag = counterItem.sourceTag
-      existing.reason = counterItem.reason
     } else if (
       existing &&
       !['流派定制', '专治大爹', '防秒抗性', '重伤克制', '打坦穿透'].includes(existing.sourceTag)
@@ -387,18 +420,35 @@ export function planDynamicItems(
         existing.reason = row.reason
       }
     }
+    if (
+      row.itemId === lead?.itemId &&
+      !activeArchetype &&
+      !counterItem &&
+      !requiredIds.includes(row.itemId)
+    ) {
+      row.reason = purchaseReason(bundle, lead)
+      if (lead.augmentId) row.sourceTag = '海克斯变阵'
+    }
     pushStep(row.itemId, row.sourceTag, row.reason)
   }
   const dynamicBuildPlan = [...ownedSteps, ...[...planMap.values()].filter((step) => !step.owned)]
   const immediateNextItem =
     shopping.status === 'ready' ? (dynamicBuildPlan.find((step) => !step.owned) ?? null) : null
+  if (nextItemOnly)
+    return {
+      recommendedShoe: null,
+      dynamicBuildPlan,
+      immediateNextItem,
+      fountainRationale: null,
+      counterItemIds: [],
+      purchaseOptions: undefined,
+      fountainShopping: undefined
+    }
   const shoppingTarget =
     shopping.status === 'blocked'
       ? null
       : (immediateNextItem ?? dynamicBuildPlan.find((step) => !step.owned) ?? null)
-  const hasAntiHeal = ['3033', '3165', '3075', '6609', '3123', '3916', '3076'].some((id) =>
-    state.currentItemIds.includes(id)
-  )
+  const hasAntiHeal = state.currentItemIds.some((id) => ANTI_HEAL.has(id))
   const antiHealTransition =
     ctx.threatRadar.enemyHealThreat >= 3 &&
     !ctx.team.allyAntiHealNames.length &&
@@ -434,7 +484,8 @@ export function planDynamicItems(
     dynamicBuildPlan,
     scored,
     requirements.required,
-    antiHealTransition
+    antiHealTransition,
+    control
   )
 
   if (counterItemIds.length === 0 && immediateNextItem) {
@@ -445,6 +496,7 @@ export function planDynamicItems(
   }
 
   return {
+    purchaseOptions: purchaseOptions.length ? purchaseOptions : undefined,
     recommendedShoe,
     dynamicBuildPlan,
     immediateNextItem,

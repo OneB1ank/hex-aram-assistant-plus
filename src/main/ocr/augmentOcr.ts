@@ -15,6 +15,7 @@ import {
   captureDesktopFallbackImage,
   captureWin32RegionBgra,
   isWin32FastCaptureAvailable,
+  releaseCaptureBuffers,
   isExclusiveFullscreenSuspected
 } from './win32ScreenCapture'
 import { getWinNativeOcrSupportState, terminateWinrtOcrWorker } from './winrtOcrAdapter'
@@ -32,7 +33,10 @@ export function resetAutoOcrVisualCache(resetSession = false): void {
   resetBandCache(resetSession)
   partialFrames = 0
   partialFrameKey = ''
-  if (resetSession) lastAutoCaptureAt = -Infinity
+  if (resetSession) {
+    lastAutoCaptureAt = -Infinity
+    releaseCaptureBuffers()
+  }
 }
 
 export interface CaptureOcrOptions {

@@ -48,7 +48,7 @@ export function useHudSession() {
   const [subsetCards, setSubsetCards] = useState<SubsetCardCandidate[]>([])
   const [benchRequestState, setBenchRequestState] =
     useState<ChampSelectHudDiagnostics['benchRequestState']>('idle')
-  const [advice, setAdvice] = useState<TacticalAdvice | null>(null)
+  const [response, setResponse] = useState<{ key: string; advice: TacticalAdvice } | null>(null)
 
   const [ocrBusy, setOcrBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -60,7 +60,6 @@ export function useHudSession() {
   const [hudBootstrapRetry, setHudBootstrapRetry] = useState(0)
   const actionErrorTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const hudMounted = useRef(true)
-  const lastAdviceContext = useRef('')
   const ocrInFlight = useRef(false)
   const modeConfirmInFlight = useRef(false)
   const [modeConfirmBusy, setModeConfirmBusy] = useState(false)
@@ -267,23 +266,22 @@ export function useHudSession() {
   const contextKey = adviceContextKey(gameState, heroId)
   useEffect(() => {
     if (!tacticalFingerprint || !heroId) {
-      lastAdviceContext.current = ''
-      setAdvice(null)
+      setResponse(null)
       return
     }
-    if (lastAdviceContext.current !== contextKey) {
-      lastAdviceContext.current = contextKey
-      setAdvice(null)
-    }
+    setResponse((previous) => (previous?.key === contextKey ? previous : null))
     return loadHudRequest(
       () => window.hexbuddy.getTacticalAdvice(heroId),
       (next) => {
         if (gameState)
-          setAdvice((previous) =>
-            buildHudAdviceRenderKey(previous, gameState, drawerOpen) ===
-            buildHudAdviceRenderKey(next, gameState, drawerOpen)
+          setResponse((previous) =>
+            previous?.key === contextKey &&
+            buildHudAdviceRenderKey(previous.advice, gameState, drawerOpen) ===
+              buildHudAdviceRenderKey(next, gameState, drawerOpen)
               ? previous
               : next
+                ? { key: contextKey, advice: next }
+                : null
           )
       },
       (_error, willRetry) =>
@@ -479,7 +477,7 @@ export function useHudSession() {
     prefs,
     benchList,
     subsetCards,
-    advice,
+    advice: response?.key === contextKey ? response.advice : null,
     heroId,
     hostSize,
     simPresetId,

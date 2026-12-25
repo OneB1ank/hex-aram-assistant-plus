@@ -7,12 +7,24 @@ import type {
   HudAnchorPosition,
   WindowBoundsRect
 } from '@shared/types'
+import type { LineupRole } from '@shared/tacticalTypes'
 import type { HudDragHandleProps, HudDragOffset } from '../useHudDraggable'
 
+const roleLabels: Record<LineupRole, string> = {
+  frontline: '前排',
+  engage: '开团',
+  physical: '物理',
+  magic: '法伤',
+  protection: '保护',
+  sustained: '持续输出',
+  range: '长手清线'
+}
 interface HudChampSelectBriefCardProps {
   brief?: ChampSelectBrief
   hero?: HeroMeta
   benchList: BenchSuggestion[]
+  waitingIds?: readonly string[]
+  detailed?: boolean
   heroes: Record<string, HeroMeta>
   clientEffective: WindowBoundsRect
   hudUiScale: number
@@ -66,6 +78,8 @@ export const HudChampSelectBriefCard: React.FC<HudChampSelectBriefCardProps> = (
   brief,
   hero,
   benchList,
+  waitingIds,
+  detailed = false,
   heroes,
   clientEffective,
   hudUiScale,
@@ -78,10 +92,20 @@ export const HudChampSelectBriefCard: React.FC<HudChampSelectBriefCardProps> = (
   enterInteractive,
   leaveInteractive
 }) => {
+  const lineup = brief?.lineup
+  const plan = lineup?.plan
+  const names = (ids: string[]) =>
+    ids
+      .map((id) => heroes[id]?.name)
+      .filter(Boolean)
+      .join('、')
   const bestSwap =
+    !lineup &&
     hero &&
     benchList
-      .filter((row) => row.score > hero.smoothedWinRate + 0.015)
+      .filter(
+        (row) => !waitingIds?.includes(row.heroId) && row.score > hero.smoothedWinRate + 0.015
+      )
       .sort((a, b) => b.score - a.score)[0]
   const swapHero = bestSwap ? heroes[bestSwap.heroId] : undefined
   const { left, top, briefWidth, briefScale } = computeChampSelectBriefCoords(
@@ -101,7 +125,7 @@ export const HudChampSelectBriefCard: React.FC<HudChampSelectBriefCardProps> = (
         transform: `scale(${briefScale})`,
         transformOrigin: 'top left'
       }}
-      className={`absolute z-30 pointer-events-none w-[296px] overflow-hidden rounded-lg border border-[#C8AA6E]/55 bg-[#09101D]/96 shadow-xl text-[#F0E6D2] ${
+      className={`absolute z-30 pointer-events-none w-[296px] overflow-hidden rounded-lg border border-[#7fa8ba]/40 bg-[#0e1825]/95 shadow-xl text-[#eef5ff] ${
         collapsed ? 'px-2 py-1.5' : 'space-y-1.5 p-2.5'
       }`}
     >
@@ -160,48 +184,56 @@ export const HudChampSelectBriefCard: React.FC<HudChampSelectBriefCardProps> = (
           <section className="border-b border-white/10 pb-1 text-[12px] leading-snug">
             <div>
               <span className="text-[#94A3B8]">技能：</span>
-              {brief?.recommendedSpells ?? '闪现 + 雪球'}
+              {brief?.recommendedSpells ?? '暂无召唤师技能样本'}
               {brief?.skillOrder && <span> · {brief.skillOrder}</span>}
             </div>
             {brief?.skillOrderNotice && (
-              <div className="text-amber-200">{brief.skillOrderNotice}</div>
+              <div
+                className={
+                  brief.skillOrderNotice.startsWith('ARAMKit') ? 'text-slate-300' : 'text-amber-200'
+                }
+              >
+                {brief.skillOrderNotice}
+              </div>
             )}
             {brief?.modeModifierNotice && (
               <div className="text-emerald-200">{brief.modeModifierNotice}</div>
             )}
           </section>
-          <section className="space-y-0.5 border-b border-white/10 pb-1">
+          <section className="space-y-1 border-b border-white/10 pb-1.5">
             {(Object.keys(RARITY) as Array<keyof typeof RARITY>).map((rarity) => (
               <div key={rarity} className="flex min-h-[20px] items-start gap-1 text-[11.5px]">
                 <span className={`w-8 shrink-0 pt-0.5 font-bold ${RARITY[rarity].color}`}>
                   {RARITY[rarity].label}
                 </span>
                 <div className="flex min-w-0 flex-1 flex-wrap gap-1">
-                  {(brief?.chaseAugments[rarity] ?? []).map((pick) => (
-                    <span
-                      key={pick.augmentId}
-                      className="inline-flex min-w-0 max-w-full items-center gap-0.5 rounded bg-white/8 px-1 py-0.5"
-                    >
-                      {pick.iconUrl ? (
-                        <img
-                          src={pick.iconUrl}
-                          alt=""
-                          className="h-4 w-4 shrink-0 rounded-sm object-cover"
-                        />
-                      ) : (
-                        <span
-                          aria-hidden="true"
-                          className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-sm bg-[#C8AA6E]/25 text-[9px] text-[#E2C992]"
-                        >
-                          {pick.name.slice(0, 1)}
-                        </span>
-                      )}
-                      <span className="break-words">{pick.name}</span>
-                      <b className="shrink-0 text-[#5CF2E5]">
-                        +{(pick.deltaWinRate * 100).toFixed(1)}%
-                      </b>
-                    </span>
-                  ))}
+                  {(brief?.chaseAugments[rarity] ?? [])
+                    .slice(0, lineup && !detailed ? 1 : 2)
+                    .map((pick) => (
+                      <span
+                        key={pick.augmentId}
+                        className="inline-flex min-w-0 max-w-full items-center gap-0.5 rounded bg-white/8 px-1 py-0.5"
+                      >
+                        {pick.iconUrl ? (
+                          <img
+                            src={pick.iconUrl}
+                            alt=""
+                            className="h-4 w-4 shrink-0 rounded-sm object-cover"
+                          />
+                        ) : (
+                          <span
+                            aria-hidden="true"
+                            className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-sm bg-[#C8AA6E]/25 text-[9px] text-[#E2C992]"
+                          >
+                            {pick.name.slice(0, 1)}
+                          </span>
+                        )}
+                        <span className="break-words">{pick.name}</span>
+                        <b className="shrink-0 text-[#5CF2E5]">
+                          +{(pick.deltaWinRate * 100).toFixed(1)}%
+                        </b>
+                      </span>
+                    ))}
                   {!brief?.chaseAugments[rarity].length && (
                     <span className="text-[#64748B]">暂无达标样本</span>
                   )}
@@ -214,7 +246,18 @@ export const HudChampSelectBriefCard: React.FC<HudChampSelectBriefCardProps> = (
               <span className="text-orange-200">AD {brief?.compSummary.adCount ?? 0}</span>
               <span className="text-sky-200">AP {brief?.compSummary.apCount ?? 0}</span>
               <span className="text-emerald-200">坦 {brief?.compSummary.tankCount ?? 0}</span>
+              {lineup && (
+                <>
+                  <span>开团 {lineup.counts.engage}</span>
+                  <span>保护 {lineup.counts.protection}</span>
+                </>
+              )}
             </div>
+            {lineup && (
+              <div className="text-[11px] text-slate-300">
+                远程清线 {lineup.counts.range} · 持续输出 {lineup.counts.sustained}
+              </div>
+            )}
             {brief?.compSummary.warning && (
               <div className="break-words text-amber-200">⚠ {brief.compSummary.warning}</div>
             )}
@@ -230,7 +273,22 @@ export const HudChampSelectBriefCard: React.FC<HudChampSelectBriefCardProps> = (
                 data-hud-role="team-swap-callout"
                 className="min-w-0 break-words text-[11px] font-semibold leading-snug text-[#E2C992]"
               >
-                {brief.teamCallout.headline}
+                {plan ? (
+                  <div
+                    data-hud-role="lineup-plan"
+                    className="mt-1 pt-1 border-t border-white/10 space-y-0.5 text-[12px]"
+                  >
+                    <div className="text-slate-300">
+                      {plan.inIds.length === 2 ? '两人配合' : '阵容建议'} · 补
+                      {plan.gains.map((k) => roleLabels[k]).join('、')}
+                    </div>
+                    <div className="text-teal-200">
+                      {names(plan.outIds)} → {names(plan.inIds)}
+                    </div>
+                  </div>
+                ) : (
+                  brief.teamCallout.headline
+                )}
               </div>
             )}
           </section>

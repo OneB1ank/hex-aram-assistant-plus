@@ -10,6 +10,7 @@ type Workspace = ReturnType<
 const mocks = vi.hoisted(() => ({
   hooks: null as unknown as ReactHookHarness,
   workspace: null as unknown as Workspace,
+  loaders: new Map<unknown, () => Promise<{ default: unknown }>>(),
   save: vi.fn(),
   setPrefs: vi.fn(),
   notice: vi.fn(),
@@ -21,6 +22,13 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock('react', async (original) => ({
   ...(await original<typeof import('react')>()),
+  // Keep each lazy boundary distinct and exercise its actual import in appSettings.
+  lazy: (load: () => Promise<{ default: unknown }>) => {
+    const boundary = () => null
+    mocks.loaders.set(boundary, load)
+    return boundary
+  },
+  useCallback: <T,>(callback: T) => callback,
   useState: (initial: unknown) => mocks.hooks.useState(initial),
   useRef: (initial: unknown) => mocks.hooks.useRef(initial),
   useEffect: (effect: EffectCallback, deps?: DependencyList) => mocks.hooks.useEffect(effect, deps)
@@ -97,14 +105,20 @@ function button(
   if (!node) throw new Error(`Expected button: ${label}`)
   return node as React.ReactElement<React.ComponentProps<typeof Button>>
 }
-function appSettings(): SettingsCenterProps {
+async function appSettings(): Promise<SettingsCenterProps> {
   const harness = newHarness()
   const render = (): ReactNode => MainWorkspace({}) as ReactNode
   const initial = harness.render(render)
   byType<React.ComponentProps<typeof SimulatorBar>>(initial, SimulatorBar).props.onChangeMainView(
     'settings'
   )
-  return byType<SettingsCenterProps>(harness.render(render), SettingsCenter).props
+  const panel: React.ReactElement | undefined = nodes(harness.render(render)).find((node) =>
+    mocks.loaders.has(node.type)
+  )
+  const load = panel && mocks.loaders.get(panel.type)
+  if (!panel || !load) throw new Error('Expected a lazy settings panel')
+  expect((await load()).default).toBe(SettingsCenter)
+  return (panel as React.ReactElement<SettingsCenterProps>).props
 }
 
 beforeEach(() => {
@@ -166,7 +180,7 @@ afterEach(() => {
 
 it('propagates an IPC save rejection as false and never flashes the saved indicator', async () => {
   mocks.save.mockRejectedValueOnce(new Error('无法创建 Windows 开机自启计划任务'))
-  const props = appSettings()
+  const props = await appSettings()
   const harness = newHarness()
   const render = (): ReactNode => SettingsCenter(props) as ReactNode
   const section = byType<React.ComponentProps<typeof GeneralSection>>(
@@ -180,7 +194,7 @@ it('propagates an IPC save rejection as false and never flashes the saved indica
 })
 
 it('flashes only after success and clears an earlier success flash when a later save fails', async () => {
-  const props = appSettings()
+  const props = await appSettings()
   const harness = newHarness()
   const render = (): ReactNode => SettingsCenter(props) as ReactNode
   const patch = byType<React.ComponentProps<typeof GeneralSection>>(
@@ -203,7 +217,7 @@ it('passes the partial-reset message from IPC through App and GeneralSection to 
     prefs: DEFAULT_USER_PREFERENCES,
     shortcutStatus: {}
   })
-  const props = appSettings()
+  const props = await appSettings()
   const harness = newHarness()
   const tree = harness.render(
     () =>
@@ -220,8 +234,8 @@ it('passes the partial-reset message from IPC through App and GeneralSection to 
   expect(mocks.notice).not.toHaveBeenCalledWith('已恢复全部默认设置')
 })
 
-it('scrolls to the keyboard/OCR and diagnostics cards only for explicit readiness actions', () => {
-  const props = appSettings()
+it('scrolls to the keyboard/OCR and diagnostics cards only for explicit readiness actions', async () => {
+  const props = await appSettings()
   const scrollIntoView = vi.fn()
   const focus = vi.fn()
   const getElementById = vi.fn(() => ({ scrollIntoView, focus }))
@@ -325,7 +339,7 @@ it('does not refresh privacy status after a switch save fails', async () => {
 })
 
 it('switches among five focused settings sections with clean functional grouping', async () => {
-  const props = { ...appSettings(), onSelectSection: vi.fn() }
+  const props = { ...(await appSettings()), onSelectSection: vi.fn() }
   const hooks = newHarness()
   const render = () => {
     mocks.hooks = hooks
@@ -459,7 +473,8 @@ it.each(['compact', 'detailed'] as const)(
       expect(badge.props.ev).toBe(PREVIEW_CANDIDATE)
       const markup = renderToStaticMarkup(preview)
       expect(markup).toContain('珠光护手')
-      expect(markup).toContain('+2.4%')
+      expect(markup).toContain('+2.4点')
+      expect(markup).toContain('选后补【影焰】')
       expect(markup).not.toContain('推荐分')
       expect(markup).toContain('translate(9px, -4px) scale(1.15)')
       expect(markup).toContain(

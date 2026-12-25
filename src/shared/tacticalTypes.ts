@@ -39,6 +39,14 @@ export type RerollAction = 'keep' | 'consider' | 'reroll'
 
 export interface RerollOfferAdvice {
   basis: 'heuristic-ranking'
+  estimateBasis?: 'round' | 'all'
+  estimate?: {
+    augmentId: string
+    gain: number
+    rarityLabel: string
+    upgraded: boolean
+    count: number
+  }
   shouldReroll: boolean
   rarityLabel: string
   poolAverageScore: number | null
@@ -85,7 +93,26 @@ export interface SubsetCardCandidate {
   recommended: boolean
 }
 
+export type LineupRole =
+  | 'frontline'
+  | 'engage'
+  | 'physical'
+  | 'magic'
+  | 'range'
+  | 'sustained'
+  | 'protection'
+
+export interface LineupAdvice {
+  counts: Record<LineupRole, number>
+  plan?: {
+    outIds: string[]
+    inIds: string[]
+    gains: LineupRole[]
+  }
+}
+
 export interface ChampSelectBrief {
+  lineup?: LineupAdvice
   teamCallout?: TeamSwapCallout
   heroId: string
   heroName: string
@@ -164,6 +191,17 @@ export interface FountainShoppingPlan {
 }
 
 export interface SituationalAugmentEval {
+  roundSample?: { stage: import('./mayhem').Round; games: number; winRate: number; shift: number }
+  bandSample?: { highGames: number; casualGames: number; highLift: number; casualLift: number }
+  comboSample?: {
+    ids: string[]
+    games: number
+    winRate: number
+    source: 'ARAMKit' | 'ARAMGG'
+    /** The sample covers only a subset of the picked cards. */
+    partial?: boolean
+  }
+  comboBasis?: 'mechanism' | 'estimated'
   funSignal?: { level: 'high' | 'medium'; label: string; reason: string }
   routeFitTag?: string
   augmentId: string
@@ -201,6 +239,7 @@ export interface SituationalAugmentEval {
   comboName?: string
   comboPartnerName?: string
   rerollAction?: RerollAction
+  rerollGain?: number
   rerollReason?: string
   situationReasons: string[]
   routePreview?: {
@@ -236,6 +275,8 @@ export interface DynamicBuildStep {
 }
 
 export interface TacticalAdvice {
+  purchaseOptions?: import('./mayhem').PurchaseChoice[]
+  enemyPurchaseNote?: string
   fountainRationale?: FountainRationale | null
   dataScopeNotice?: string
   route: BuildRouteDecision

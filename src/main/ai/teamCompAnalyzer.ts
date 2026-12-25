@@ -1,9 +1,12 @@
 import type { EffectiveBuildStyle, GameLiveState, HeroMeta, SeedBundle } from '@shared/types'
 import type { LiveTeamPlayer, ResistanceFocus } from '@shared/teamTypes'
 import { itemConstraint } from './itemConstraints'
+import { analyzeControl } from './controlThreats'
 import { SUPPORT_ITEM_IDS } from '../data/boundItemSelection'
 
-const ANTI_HEAL = new Set(['3123', '3916', '3076', '3033', '3165', '3075', '6609'])
+export const SHIELD_ITEMS = new Set(['2504', '3053', '3072', '3156', '3190', '6673', '6692'])
+export const LIFESTEAL = new Set(['3072', '3074', '3139', '3153'])
+export const ANTI_HEAL = new Set(['3123', '3916', '3076', '3033', '3165', '3075', '6609'])
 const ANTI_SHIELD = new Set(['6695'])
 const ENCHANTERS = new Set(['16', '37', '40', '43', '117', '267', '350', '902'])
 const ENGAGE = new Set([
@@ -46,6 +49,8 @@ export interface PlayerCombatProfile {
   magicShare: number
   physicalWeight: number
   magicWeight: number
+  armorFromItems: number
+  mrFromItems: number
   armorStacker: boolean
   mrStacker: boolean
   healthStacker: boolean
@@ -77,12 +82,14 @@ export function playerCombatProfile(
   let adGold = 0
   let tankGold = 0
   let supportGold = 0
-  let armorStacker = false
-  let mrStacker = false
+  let armorFromItems = 0
+  let mrFromItems = 0
+  let shieldItem = false
   let healthStacker = false
   let hasAntiHeal = false
   let hasAntiShield = false
   let isCrit = false
+  let lifestealItems = 0
   let totalBonusHp = 0
   const hasHeartsteel = player?.itemIds.includes('3084') === true
   const attackRange =
@@ -108,9 +115,11 @@ export function playerCombatProfile(
     const armor = c.armor ?? 0
     const mr = c.mr ?? 0
     const hp = c.hp ?? 0
-    armorStacker ||= armor >= 40
-    mrStacker ||= mr >= 40
+    armorFromItems += armor
+    mrFromItems += mr
+    shieldItem ||= SHIELD_ITEMS.has(id)
     healthStacker ||= hp >= 600
+    if (LIFESTEAL.has(id)) lifestealItems++
     isCrit ||= c.hasCrit === true || item.types.includes('CriticalStrike')
     if (ap + ad === 0 && (armor >= 40 || mr >= 40 || hp >= 400 || item.category === 'tank'))
       tankGold += item.totalGold
@@ -145,8 +154,10 @@ export function playerCombatProfile(
     magicShare,
     physicalWeight: physicalWeight * (isFed ? 1.5 : 1),
     magicWeight: magicWeight * (isFed ? 1.5 : 1),
-    armorStacker,
-    mrStacker,
+    armorFromItems,
+    mrFromItems,
+    armorStacker: armorFromItems >= 40,
+    mrStacker: mrFromItems >= 40,
     healthStacker: healthStacker || hasHeartsteel || totalBonusHp >= 800,
     attackRange,
     isShortRange: hero.id !== '10' && attackRange <= 350,
@@ -155,8 +166,17 @@ export function playerCombatProfile(
     hasAntiShield,
     isFed,
     hasEngage: ENGAGE.has(hero.id) && (style === 'TANK' || style === 'AD' || style === 'MIXED'),
-    isHealer: profile?.isHeavyHealer === true || HEALERS.has(hero.id),
-    isShielder: profile?.isHeavyShielder === true || SHIELDERS.has(hero.id),
+    isHealer:
+      (profile?.observedCombat?.[4] ?? 0) >= 3000 ||
+      profile?.isHeavyHealer === true ||
+      HEALERS.has(hero.id) ||
+      lifestealItems >= 2 ||
+      (isFed && lifestealItems > 0),
+    isShielder:
+      shieldItem ||
+      (profile?.observedCombat?.[5] ?? 0) >= 3000 ||
+      profile?.isHeavyShielder === true ||
+      SHIELDERS.has(hero.id),
     isPoke: profile?.isHeavyPoke === true || POKE.has(hero.id),
     isDive:
       profile?.isDiveThreat ?? hero.roles.some((role) => role === 'assassin' || role === 'fighter'),
@@ -175,24 +195,38 @@ export function updateResistanceFocus(
     mr: previous?.mr ? magicShare >= 0.5 : magicShare >= 0.6
   }
 }
+function teamSide(bundle: SeedBundle, ids: string[], players: LiveTeamPlayer[]) {
+  const used = new Set<number>()
+  return ids.flatMap((id) => {
+    const hero = bundle.heroes[id]
+    if (!hero) return []
+    const index = players.findIndex((p, i) => !used.has(i) && p.heroId === id)
+    if (index >= 0) used.add(index)
+    return [playerCombatProfile(bundle, hero, players[index])]
+  })
+}
+
+function damageCounts(allies: readonly PlayerCombatProfile[]) {
+  return {
+    allyApCount: allies.filter((p) => p.style === 'AP').length,
+    allyAdCount: allies.filter((p) => p.style === 'AD').length
+  }
+}
+
+// Route previews need allied damage only. Don't recalculate enemy defenses,
+// control and healing once for each candidate.
+export function allyDamageCounts(bundle: SeedBundle, state: GameLiveState) {
+  return damageCounts(teamSide(bundle, state.allyHeroIds, state.allyPlayers ?? []))
+}
+
 export function analyzeTeamComposition(
   bundle: SeedBundle,
   state: GameLiveState,
   heroId?: string,
   ownStyle?: EffectiveBuildStyle
 ) {
-  const build = (ids: string[], players: LiveTeamPlayer[]): PlayerCombatProfile[] => {
-    const used = new Set<number>()
-    return ids.flatMap((id) => {
-      const hero = bundle.heroes[id]
-      if (!hero) return []
-      const index = players.findIndex((p, i) => !used.has(i) && p.heroId === id)
-      if (index >= 0) used.add(index)
-      return [playerCombatProfile(bundle, hero, players[index])]
-    })
-  }
-  const allies = build(state.allyHeroIds, state.allyPlayers ?? [])
-  const enemies = build(state.enemyHeroIds, state.enemyPlayers)
+  const allies = teamSide(bundle, state.allyHeroIds, state.allyPlayers ?? [])
+  const enemies = teamSide(bundle, state.enemyHeroIds, state.enemyPlayers)
   const self = allies.find((a) => a.heroId === heroId)
   if (self && ownStyle)
     self.style = ownStyle.startsWith('AD_') ? 'AD' : (ownStyle as 'AP' | 'TANK' | 'SUPPORT')
@@ -228,13 +262,18 @@ export function analyzeTeamComposition(
     resistanceFocus,
     killer,
     killerWarning,
+    control: analyzeControl(enemies),
+    highPriorityHealer: enemies.some((p) => p.heroId === '16' || (p.isFed && p.isHealer)),
+    allyHasCleanse:
+      state.allyPlayers?.some(
+        (player) => player.heroId !== heroId && player.itemIds.includes('3222')
+      ) ?? false,
     allyAntiHealNames,
     allyAntiShieldNames,
     allyHasStrongEnchanter,
     allyHasNoEngage,
     allyFedCarry,
-    allyApCount: allies.filter((p) => p.style === 'AP').length,
-    allyAdCount: allies.filter((p) => p.style === 'AD').length,
+    ...damageCounts(allies),
     allyTankCount: allies.filter((p) => p.style === 'TANK').length,
     allyHasNoTank: allies.length >= 4 && !otherAllies.some((p) => p.style === 'TANK')
   }

@@ -20,7 +20,7 @@ export interface ScoreFactor {
   priority: number
 }
 
-export function classifyCardTraits(meta: AugmentMeta, tags = meta.tags) {
+function readCardTraits(meta: AugmentMeta, tags: readonly string[]) {
   const text = `${meta.name} ${meta.desc}`
   return {
     text,
@@ -57,4 +57,32 @@ export function classifyCardTraits(meta: AugmentMeta, tags = meta.tags) {
     isAdFriendly:
       tags.includes('onhit') || tags.includes('crit') || /攻击速度|攻击力|射程|普攻/.test(text)
   }
+}
+
+type Traits = Readonly<ReturnType<typeof readCardTraits>>
+const traitCache = new WeakMap<
+  AugmentMeta,
+  {
+    name: string
+    desc: string
+    tags: readonly string[]
+    traits: Traits
+  }
+>()
+
+// Metadata can be refreshed in place. Neither scores nor live player state belong here.
+export function classifyCardTraits(meta: AugmentMeta, tags: readonly string[] = meta.tags): Traits {
+  const cached = traitCache.get(meta)
+  if (
+    cached &&
+    cached.name === meta.name &&
+    cached.desc === meta.desc &&
+    tags.length === cached.tags.length &&
+    tags.every((tag, i) => tag === cached.tags[i])
+  ) {
+    return cached.traits
+  }
+  const traits = Object.freeze(readCardTraits(meta, tags))
+  traitCache.set(meta, { name: meta.name, desc: meta.desc, tags: tags.slice(), traits })
+  return traits
 }

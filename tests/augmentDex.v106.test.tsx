@@ -97,7 +97,9 @@ describe('v1.0.6 AugmentDex lifecycle and filters', () => {
       const view = mount(undefined, Object.fromEntries(ids.map((id) => [id, augments[id]])))
       expect(treeText(view.render())).toContain('点击左侧任意海克斯')
       expect(mocks.reverse).toHaveBeenLastCalledWith(ids[0])
-      expect(treeText(await view.flush())).toContain('Top 10 天选适配英雄')
+      const text = treeText(await view.flush())
+      expect(text).toContain('综合排名 Top 10')
+      expect(text).toContain('排名靠前也可能低于基准')
       view.hooks.unmount()
     }
   })
@@ -143,6 +145,27 @@ describe('v1.0.6 AugmentDex lifecycle and filters', () => {
     }
   )
 
+  it('filters verified patch changes and finds their champion fixes on the matching ruleset only', async () => {
+    const sample: Record<string, AugmentMeta> = { ...augments, '3118': seed.augments['3118'] }
+    mocks.reverse.mockImplementation(async (id: string) => ({ ...detail(id), augment: sample[id] }))
+    const view = mount('1048', sample)
+    view.props.meta = { ...seed.meta, patch: '16.24', mode: 'normal' }
+    await view.flush()
+    clickText(view.render(), '本版改动')
+    const shown = await view.flush()
+    expect(catalogRows(shown)).toHaveLength(1)
+    expect(treeText(shown)).toContain('锐雯')
+    expect(treeText(shown)).toContain('26.24 公告')
+    changeQuery(shown, '锐雯')
+    expect(catalogRows(view.render())).toHaveLength(1)
+    view.props.meta = { ...view.props.meta, patch: '16.23' }
+    expect(treeText(view.render())).not.toContain('本版改动')
+    expect(treeText(view.render())).not.toContain('26.24 公告')
+    expect(catalogRows(view.render())).toHaveLength(0)
+    clickText(view.render(), '清空筛选')
+    expect(catalogRows(view.render())).toHaveLength(4)
+  })
+
   it('renders ten best heroes and both trap states, and jumps to a selected hero', async () => {
     const view = mount('1048')
     const tree = await view.flush()
@@ -166,6 +189,43 @@ describe('v1.0.6 AugmentDex lifecycle and filters', () => {
     expect(view.props.onJumpToHero).toHaveBeenLastCalledWith('99')
   })
 
+  it('renders a bounded list for the full catalog and exposes an empty result without dropping the current detail', async () => {
+    const view = mount('1048', seed.augments)
+    const first = await view.flush()
+    expect(catalogRows(first).length).toBeGreaterThan(0)
+    expect(catalogRows(first).length).toBeLessThan(40)
+    expect(treeText(first)).toContain(String(Object.keys(seed.augments).length))
+    changeQuery(first, 'not-a-real-augment-897654')
+    const empty = view.render()
+    expect(catalogRows(empty)).toHaveLength(0)
+    expect(treeText(empty)).toContain('没有匹配的强化')
+    expect(treeText(findTreeElement(empty, (node) => node.type === 'h1'))).toBe(
+      augments['1048'].name
+    )
+    clickText(empty, '清空筛选')
+    expect(catalogRows(view.render()).length).toBeGreaterThan(0)
+  })
+
+  it('clears old filters on external focus and retries the same card after a read failure', async () => {
+    const view = mount('1097')
+    const initial = await view.flush()
+    changeQuery(initial, 'zghs')
+    expect(catalogRows(view.render())).toHaveLength(1)
+    mocks.reverse.mockRejectedValueOnce(new Error('transient read'))
+    view.props.initialAugmentId = '1404'
+    view.props.focusSeq = 1
+    const pending = await view.flush()
+    expect(catalogRows(pending)).toHaveLength(3)
+    expect(treeText(pending)).toContain('读取失败')
+    clickText(pending, '重新加载')
+    const recovered = await view.flush()
+    expect(mocks.reverse).toHaveBeenLastCalledWith('1404')
+    expect(treeText(findTreeElement(recovered, (node) => node.type === 'h1'))).toBe(
+      augments['1404'].name
+    )
+    expect(treeText(recovered)).not.toContain('通用性极佳')
+  })
+
   it('ignores stale asynchronous responses and degrades safely on rejection', async () => {
     const stale = deferred<AugmentReverseDetail>()
     const active = deferred<AugmentReverseDetail>()
@@ -184,6 +244,6 @@ describe('v1.0.6 AugmentDex lifecycle and filters', () => {
     mocks.reverse.mockRejectedValueOnce(new Error('offline'))
     selectCard(view.render(), '1404')
     expect(treeText(await view.flush())).toContain('点击左侧任意海克斯')
-    expect(treeText(view.render())).not.toContain('Top 10 天选适配英雄')
+    expect(treeText(view.render())).not.toContain('综合排名 Top 10')
   })
 })

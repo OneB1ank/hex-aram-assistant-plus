@@ -44,6 +44,7 @@ export function confirmLiveAugmentPick(id: string, offerId?: string): GameLiveSt
   })
   return publish({
     ...next,
+    seenAugmentIds: [...new Set([...(state.seenAugmentIds ?? []), ...ids])],
     augmentSelection: { ...selection, phase: 'confirmed', candidateIds: [] }
   })
 }

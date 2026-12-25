@@ -498,6 +498,10 @@ export function applyTrackedPick(state: GameLiveState, record: PickedAugmentReco
     return state
   return {
     ...state,
+    seenAugmentIds:
+      record.confidence >= 0.82 && state.candidateAugmentIds.includes(record.augmentId)
+        ? [...new Set([...(state.seenAugmentIds ?? []), ...state.candidateAugmentIds])]
+        : state.seenAugmentIds,
     pickedAugmentIds: [...state.pickedAugmentIds, record.augmentId],
     pickedAugments: [...(state.pickedAugments ?? []), record],
     pendingAugmentConfirmation:

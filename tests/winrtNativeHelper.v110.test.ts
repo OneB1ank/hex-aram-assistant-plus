@@ -1,5 +1,6 @@
 import { type ChildProcess, type spawn as Spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { PassThrough, Writable } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -45,6 +46,10 @@ const png = Buffer.from(
 )
 const bgra = Buffer.from([10, 26, 128, 255, 13, 5, 3, 128])
 const stub = resolve(import.meta.dirname, 'helpers', 'nativeOcrStub.mjs')
+// Load the fixture once. On a network drive, resolving an ESM file in every child
+// can take longer than the first IPC assertion. Keep the real process, argv, pipes
+// and timeout checks identical, passing the same module source directly to Node.
+const stubSource = readFileSync(stub, 'utf8')
 const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
 let adapter: typeof import('../src/main/ocr/winrtOcrAdapter')
 let helper: typeof import('../src/main/ocr/winrtNativeHelper')
@@ -80,9 +85,14 @@ beforeEach(async () => {
   actualSpawn = (await vi.importActual<typeof import('node:child_process')>('node:child_process'))
     .spawn
   mocks.spawn.mockImplementation(() => {
-    const child = actualSpawn(process.execPath, [stub, mocks.mode], {
-      stdio: ['pipe', 'pipe', 'pipe', 'ipc']
-    })
+    const child = actualSpawn(
+      process.execPath,
+      ['--input-type=module', '--eval', stubSource, stub, mocks.mode],
+      {
+        windowsHide: true,
+        stdio: ['pipe', 'pipe', 'pipe', 'ipc']
+      }
+    )
     child.on('message', (message) => messages.push(message as (typeof messages)[number]))
     children.push(child)
     return child

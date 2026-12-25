@@ -15,15 +15,21 @@ export const SUPPORT_ITEM_IDS = new Set([
   '2530',
   '124011'
 ])
-export function isSupportItem(item: SeedBundle['items'][string] | undefined): boolean {
-  return Boolean(
-    item &&
-    (item.category === 'support' ||
-      SUPPORT_ITEM_IDS.has(item.id) ||
-      /耳语头环|歌之权冠|圣洁珠光|治疗和护盾强度/.test(
-        `${item.name} ${item.brief} ${item.fullDesc}`
-      ))
-  )
+type Item = SeedBundle['items'][string]
+const supportText = new WeakMap<
+  Item,
+  Pick<Item, 'name' | 'brief' | 'fullDesc'> & { matches: boolean }
+>()
+export function isSupportItem(item: Item | undefined): boolean {
+  if (!item) return false
+  if (item.category === 'support' || SUPPORT_ITEM_IDS.has(item.id)) return true
+  const prior = supportText.get(item)
+  const { name, brief, fullDesc } = item
+  if (prior && prior.name === name && prior.brief === brief && prior.fullDesc === fullDesc)
+    return prior.matches
+  const matches = /耳语头环|歌之权冠|圣洁珠光|治疗和护盾强度/.test(`${name} ${brief} ${fullDesc}`)
+  supportText.set(item, { name, brief, fullDesc, matches })
+  return matches
 }
 export function itemFitsStyle(
   bundle: SeedBundle,

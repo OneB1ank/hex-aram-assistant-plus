@@ -10,6 +10,7 @@ import { computeOcrWideFallbackRect } from '../src/shared/layoutGeometry'
 import { makeGameState, readSeedBundle } from './helpers/regressionFixtures'
 const mocks = vi.hoisted(() => ({
   capture: vi.fn(),
+  releaseBuffers: vi.fn(),
   ocr: vi.fn(),
   icons: vi.fn(),
   bitmap: vi.fn(),
@@ -27,6 +28,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('electron', () => ({ nativeImage: { createFromBitmap: mocks.bitmap } }))
 vi.mock('../src/main/ocr/win32ScreenCapture', async (original) => ({
   ...(await original<typeof import('../src/main/ocr/win32ScreenCapture')>()),
+  releaseCaptureBuffers: mocks.releaseBuffers,
   captureWin32RegionBgra: mocks.capture,
   isWin32FastCaptureAvailable: () => true,
   isExclusiveFullscreenSuspected: () => mocks.exclusiveFullscreen
@@ -108,6 +110,14 @@ const full = (
   avgConf: 0.99
 })
 const phys = { x: 20, y: 30, width: 1920, height: 1080 }
+it('drops the capture buffer across sessions, not during an ordinary card refresh', () => {
+  mocks.releaseBuffers.mockClear()
+  resetAutoOcrVisualCache()
+  expect(mocks.releaseBuffers).not.toHaveBeenCalled()
+  resetAutoOcrVisualCache(true)
+  expect(mocks.releaseBuffers).toHaveBeenCalledOnce()
+})
+
 beforeEach(() => {
   vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
   vi.clearAllMocks()

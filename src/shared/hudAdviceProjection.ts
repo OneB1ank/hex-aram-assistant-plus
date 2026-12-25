@@ -21,6 +21,8 @@ export function buildHudAdviceRenderKey(
           ]),
           shield: advice.threatRadar.enemyShieldThreat,
           rationale: advice.fountainRationale,
+          enemyPurchase: advice.enemyPurchaseNote,
+          purchases: advice.purchaseOptions,
           routes: advice.availableArchetypes
             ?.filter((route) => route.isRealPath)
             .map((route) => [route.id, route.title, route.itemPivotTip]),

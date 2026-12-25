@@ -29,6 +29,7 @@ import {
   broadcastCatalogUpdated,
   broadcastGameState,
   cnStatsCollector,
+  personalHistory,
   diagnosticReports,
   experimentalController,
   initCnStats,
@@ -199,6 +200,7 @@ if (!gotSingleInstanceLock) {
             .catch(() => {})
         }
         cnStatsCollector.onPhase(phase, credentials)
+        personalHistory.onPhase(phase, credentials)
         diagnosticReports.suspendIfBlocked()
         if (cnStatsCollector.canSync()) void syncService.refreshCnStats()
         else syncService.suspendCnStats()
@@ -332,6 +334,7 @@ app.on('will-quit', (event) => {
   experimentalController.stop()
   runtime.lcuWatcher?.stop()
   cnStatsCollector.stop()
+  personalHistory.stop()
   syncService.suspendCnStats()
   runtime.liveWatcher?.stop()
   releaseLcuAgent()

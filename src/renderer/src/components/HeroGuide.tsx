@@ -7,6 +7,12 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { HeroGuideIdentity } from './HeroGuideIdentity'
 import { HeroGuideHover } from './HeroGuideHover'
 import { HeroArchetypeStrip } from './HeroArchetypeStrip'
+import { HeroBanner, GuideOverview } from './GuideOverview'
+import { MayhemExplorer } from './MayhemExplorer'
+import { CatalogIcon } from './GuideElements'
+import type { ExplorerStart } from './guideRows'
+import { PersonalHistoryPanel } from './PersonalHistoryPanel'
+import { HeroSamplePanel } from './HeroSamplePanel'
 import { HeroPivotBuilds } from './HeroPivotBuilds'
 import type {
   AugmentMeta,
@@ -28,7 +34,14 @@ interface HeroGuideProps {
 export { RARITY_LABEL, RARITY_BADGE, VERDICT_STYLE } from './heroGuideStyles'
 import { VERDICT_STYLE } from './heroGuideStyles'
 
-type GuideViewTab = 'augments' | 'archetypes' | 'pivots'
+type GuideViewTab =
+  | 'overview'
+  | 'explore'
+  | 'augments'
+  | 'archetypes'
+  | 'pivots'
+  | 'samples'
+  | 'history'
 
 const SHORT_VERDICT: Record<AugmentVerdict, string> = {
   'S+': 'S+ 参考',
@@ -46,7 +59,10 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
   onToggleFavorite,
   onOpenInAugmentDex
 }) => {
-  const [activeTab, setActiveTab] = useState<GuideViewTab>('augments')
+  const home: GuideViewTab = guide.samples || guide.mayhem ? 'overview' : 'augments'
+  const enhanced = home === 'overview'
+  const [activeTab, setActiveTab] = useState<GuideViewTab>(home)
+  const [start, setStart] = useState<ExplorerStart>({})
   const [lastHeroId, setLastHeroId] = useState(guide.hero.id)
   const [query, setQuery] = useState('')
   const [hoveredAug, setHoveredAug] = useState<HeroAugmentStat | null>(null)
@@ -54,7 +70,9 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
 
   if (lastHeroId !== guide.hero.id) {
     setLastHeroId(guide.hero.id)
-    setActiveTab('augments')
+    setActiveTab(home)
+    setStart({})
+    setQuery('')
     setHoveredAug(null)
     setHoveredItem(null)
   }
@@ -91,11 +109,15 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
   ).length
 
   const resolvedTab: GuideViewTab =
-    activeTab === 'archetypes' && archetypeCount === 0
-      ? 'augments'
-      : activeTab === 'pivots' && pivotCount === 0
+    (activeTab === 'explore' && !guide.mayhem) || (activeTab === 'overview' && !enhanced)
+      ? home
+      : activeTab === 'samples' && !guide.samples
         ? 'augments'
-        : activeTab
+        : activeTab === 'archetypes' && archetypeCount === 0
+          ? 'augments'
+          : activeTab === 'pivots' && pivotCount === 0
+            ? 'augments'
+            : activeTab
 
   const { hero } = guide
   const primaryBuild = guide.coreBuilds[0]
@@ -107,109 +129,129 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
   }
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 min-w-0 bg-[#060A12] relative">
-      {/* 1. Compact Hero Tactical Dossier Header + Core Build Blueprint */}
-      <div className="hex-dossier-banner px-4 py-2.5 xl:px-5 xl:py-3 border-b border-primary/18 shrink-0 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-3.5 min-w-0">
-          <img
-            src={hero.avatarUrl}
-            alt={hero.name}
-            className="w-12 h-12 rounded-xl border border-primary/60 object-cover shadow-[0_0_20px_rgba(200,170,110,0.16)] shrink-0"
-          />
-          <HeroGuideIdentity
-            hero={hero}
-            bestSpellLabel={guide.bestSpells[0]?.label}
-            isFavorite={isFavorite}
-            onToggleFavorite={onToggleFavorite}
-          />
-        </div>
-
-        {(topShoe || primaryBuild) && (
-          <div className="flex flex-wrap items-center gap-2">
-            {topShoe && (
-              <div
-                onMouseEnter={() => setHoveredItem(topShoe)}
-                onMouseLeave={() => setHoveredItem(null)}
-                className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#0d1627] border border-primary/20 hover:border-primary/45 transition cursor-help"
-              >
-                <span className="text-[10px] font-medium text-muted-foreground">鞋履</span>
-                <img
-                  src={topShoe.iconUrl}
-                  alt={topShoe.name}
-                  className="w-6 h-6 rounded border border-primary/30"
-                />
-                <span className="text-xs font-medium text-[#dde6f2]">
-                  {topShoe.name}
-                  {!resolvedShoe?.observed ? ' · 常规流派参考鞋（待国服样本补齐）' : ''}
-                </span>
-              </div>
-            )}
-
-            {primaryBuild && (
-              <div className="flex items-center gap-1.5 flex-wrap bg-[#0d1627] px-3 py-1.5 rounded-lg border border-primary/24">
-                <span className="text-[10px] font-medium text-primary/90 mr-0.5">核心路线</span>
-                {primaryBuild.items.map((iid, idx) => {
-                  const im = items[iid]
-                  if (!im) return null
-                  return (
-                    <React.Fragment key={`${iid}-${idx}`}>
-                      <div
-                        onMouseEnter={() => setHoveredItem(im)}
-                        onMouseLeave={() => setHoveredItem(null)}
-                        className="flex items-center gap-1.5 cursor-help group"
-                      >
-                        <img
-                          src={im.iconUrl}
-                          alt={im.name}
-                          className="w-6 h-6 rounded border border-primary/35 group-hover:border-accent/60 transition"
-                        />
-                        <span className="text-xs font-medium text-foreground group-hover:text-secondary-foreground transition">
-                          {im.name}
-                        </span>
-                      </div>
-                      {idx < primaryBuild.items.length - 1 && (
-                        <ArrowRight className="w-3 h-3 text-primary/50 shrink-0" />
-                      )}
-                    </React.Fragment>
-                  )
-                })}
-                <span className="ml-1 pl-2 border-l border-white/10 text-xs text-accent font-bold tabular-nums">
-                  {(primaryBuild.winRate * 100).toFixed(1)}%
-                </span>
-              </div>
-            )}
+    <div
+      className="hb-guide flex-1 flex flex-col min-h-0 min-w-0 relative"
+      data-enhanced={enhanced}
+    >
+      {enhanced ? (
+        <HeroBanner guide={guide} isFavorite={isFavorite} onToggleFavorite={onToggleFavorite} />
+      ) : (
+        <div className="hex-dossier-banner px-4 py-2.5 xl:px-5 xl:py-3 border-b border-primary/18 shrink-0 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <img
+              src={hero.avatarUrl}
+              alt={hero.name}
+              className="w-12 h-12 rounded-xl border border-primary/60 object-cover shadow-[0_0_20px_rgba(200,170,110,0.16)] shrink-0"
+            />
+            <HeroGuideIdentity
+              hero={hero}
+              bestSpellLabel={guide.bestSpells[0]?.label}
+              isFavorite={isFavorite}
+              onToggleFavorite={onToggleFavorite}
+            />
           </div>
-        )}
-      </div>
 
-      {/* 2. Unified View Switcher Bar (Full vertical stage for each view) */}
-      <div className="px-4 py-1.5 xl:px-5 xl:py-2 border-b border-primary/16 bg-[#080e1a] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+          {(topShoe || primaryBuild) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {topShoe && (
+                <div
+                  onMouseEnter={() => setHoveredItem(topShoe)}
+                  onMouseLeave={() => setHoveredItem(null)}
+                  className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#0d1627] border border-primary/20 hover:border-primary/45 transition cursor-help"
+                >
+                  <span className="text-[10px] font-medium text-muted-foreground">鞋履</span>
+                  <img
+                    src={topShoe.iconUrl}
+                    alt={topShoe.name}
+                    className="w-6 h-6 rounded border border-primary/30"
+                  />
+                  <span className="text-xs font-medium text-[#dde6f2]">
+                    {topShoe.name}
+                    {!resolvedShoe?.observed ? ' · 常规流派参考鞋（待国服样本补齐）' : ''}
+                  </span>
+                </div>
+              )}
+
+              {primaryBuild && (
+                <div className="flex items-center gap-1.5 flex-wrap bg-[#0d1627] px-3 py-1.5 rounded-lg border border-primary/24">
+                  <span className="text-[10px] font-medium text-primary/90 mr-0.5">核心路线</span>
+                  {primaryBuild.items.map((iid, idx) => {
+                    const im = items[iid]
+                    if (!im) return null
+                    return (
+                      <React.Fragment key={`${iid}-${idx}`}>
+                        <div
+                          onMouseEnter={() => setHoveredItem(im)}
+                          onMouseLeave={() => setHoveredItem(null)}
+                          className="flex items-center gap-1.5 cursor-help group"
+                        >
+                          <img
+                            src={im.iconUrl}
+                            alt={im.name}
+                            className="w-6 h-6 rounded border border-primary/35 group-hover:border-accent/60 transition"
+                          />
+                          <span className="text-xs font-medium text-foreground group-hover:text-secondary-foreground transition">
+                            {im.name}
+                          </span>
+                        </div>
+                        {idx < primaryBuild.items.length - 1 && (
+                          <ArrowRight className="w-3 h-3 text-primary/50 shrink-0" />
+                        )}
+                      </React.Fragment>
+                    )
+                  })}
+                  <span className="ml-1 pl-2 border-l border-white/10 text-xs text-accent font-bold tabular-nums">
+                    {(primaryBuild.winRate * 100).toFixed(1)}%
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="hb-guide-tabs px-4 py-1.5 xl:px-5 xl:py-2 border-b border-primary/16 bg-[#080e1a] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
         <Tabs
           value={resolvedTab}
-          onValueChange={(val) => setActiveTab(val as 'augments' | 'archetypes' | 'pivots')}
+          onValueChange={(val) => {
+            setHoveredAug(null)
+            setHoveredItem(null)
+            if (val === 'explore') setStart({})
+            setActiveTab(val as GuideViewTab)
+          }}
         >
-          <TabsList aria-label="英雄攻略视图切换">
+          <TabsList aria-label="英雄攻略视图切换" className="flex-wrap">
+            {enhanced && <TabsTrigger value="overview">概览</TabsTrigger>}
             <TabsTrigger value="augments">
-              <Sparkles />
-              <span>海克斯强化</span>
-              <span className="text-[11px] opacity-75 tabular-nums">{totalMatchingAugments}</span>
+              {!enhanced && <Sparkles />}
+              <span>{enhanced ? '强化排名' : '海克斯强化'}</span>
+              {!enhanced && (
+                <span className="text-[11px] opacity-75 tabular-nums">{totalMatchingAugments}</span>
+              )}
             </TabsTrigger>
+            {guide.mayhem && <TabsTrigger value="explore">联动查询</TabsTrigger>}
 
             {archetypeCount > 0 && (
               <TabsTrigger value="archetypes">
-                <Layers />
+                {!enhanced && <Layers />}
                 <span>流派参考</span>
-                <span className="text-[11px] opacity-75 tabular-nums">{archetypeCount}</span>
+                {!enhanced && (
+                  <span className="text-[11px] opacity-75 tabular-nums">{archetypeCount}</span>
+                )}
               </TabsTrigger>
             )}
 
             {pivotCount > 0 && (
               <TabsTrigger value="pivots">
-                <Shuffle />
-                <span>特定海克斯变阵首件</span>
-                <span className="text-[11px] opacity-75 tabular-nums">{pivotCount}</span>
+                {!enhanced && <Shuffle />}
+                <span>{enhanced ? '变阵首件' : '特定海克斯变阵首件'}</span>
+                {!enhanced && (
+                  <span className="text-[11px] opacity-75 tabular-nums">{pivotCount}</span>
+                )}
               </TabsTrigger>
             )}
+            {guide.samples && <TabsTrigger value="samples">国服样本</TabsTrigger>}
+            <TabsTrigger value="history">我的战绩</TabsTrigger>
           </TabsList>
         </Tabs>
 
@@ -224,7 +266,7 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
                 className="h-7 pl-8 pr-2.5 border-primary/22 placeholder:text-[#7f93ad]"
               />
             </div>
-          ) : (
+          ) : enhanced || resolvedTab === 'samples' || resolvedTab === 'history' ? null : (
             <span className="text-[11px] text-muted-foreground">
               {resolvedTab === 'archetypes'
                 ? '单卡启动即变阵，悬停图标可看完整效果'
@@ -236,8 +278,32 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
 
       <HeroGuideHover hoveredAug={hoveredAug} hoveredItem={hoveredItem} augments={augments} />
 
-      {/* 3. Full-Height Stage: 3-Column Augment Matrix OR Dedicated Archetype / Pivot Stage */}
-      {resolvedTab === 'augments' ? (
+      {resolvedTab === 'overview' ? (
+        <GuideOverview
+          key={hero.id}
+          guide={guide}
+          items={items}
+          augments={augments}
+          onItem={setHoveredItem}
+          onCard={setHoveredAug}
+          onOpen={onOpenInAugmentDex}
+          onRank={() => setActiveTab('augments')}
+          onExplore={(target) => {
+            setStart(target ?? {})
+            setActiveTab('explore')
+          }}
+        />
+      ) : resolvedTab === 'explore' && guide.mayhem ? (
+        <MayhemExplorer
+          key={hero.id}
+          guide={guide}
+          data={guide.mayhem}
+          items={items}
+          augments={augments}
+          {...start}
+          onOpen={onOpenInAugmentDex}
+        />
+      ) : resolvedTab === 'augments' ? (
         <div
           aria-label="英雄海克斯推荐"
           className="flex-1 grid grid-cols-3 divide-x divide-primary/14 min-h-0 min-w-0"
@@ -306,18 +372,7 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        {m.iconUrl ? (
-                          <img
-                            src={m.iconUrl}
-                            alt=""
-                            loading="lazy"
-                            className={`w-8 h-8 rounded-md bg-black/50 p-0.5 border shrink-0 ${
-                              isTrap ? 'border-rose-500/35' : 'border-white/15'
-                            }`}
-                          />
-                        ) : (
-                          <div className="w-8 h-8 rounded-md bg-black/40 border border-white/10 shrink-0" />
-                        )}
+                        <CatalogIcon src={m.iconUrl} label={m.name} />
 
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 min-w-0">
@@ -380,6 +435,23 @@ export const HeroGuide: React.FC<HeroGuideProps> = ({
             </section>
           ))}
         </div>
+      ) : resolvedTab === 'history' ? (
+        <PersonalHistoryPanel
+          key={hero.id}
+          heroId={hero.id}
+          heroName={hero.name}
+          items={items}
+          augments={augments}
+        />
+      ) : resolvedTab === 'samples' && guide.samples ? (
+        <HeroSamplePanel
+          key={hero.id}
+          heroId={hero.id}
+          samples={guide.samples}
+          coreBuilds={guide.coreBuilds}
+          items={items}
+          augments={augments}
+        />
       ) : resolvedTab === 'archetypes' ? (
         <div className="flex-1 min-h-0 flex flex-col bg-[#060A12]">
           <HeroArchetypeStrip

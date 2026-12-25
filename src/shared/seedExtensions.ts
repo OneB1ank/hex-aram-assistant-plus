@@ -17,6 +17,7 @@ export interface ItemConstraint {
   hasOnHit?: boolean
 }
 export interface HeroCombatProfile {
+  observedCombat?: import('./mayhem').CombatObservation
   attackRange: number
   damageShareSource?: 'observed' | 'role-prior'
   magicDamageShare: number

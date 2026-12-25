@@ -31,7 +31,10 @@ function conflictText(bundle: SeedBundle, id: string, ctx: GlobalMatchContext): 
 }
 
 function situationalText(ev: SituationalAugmentEval): string | undefined {
-  const reason = ev.situationReasons[0]
+  // A table citation is not an action. It already has its own line on the card.
+  const reason = ev.situationReasons.find(
+    (line) => !/^(ARAMKit|ARAMGG|同英雄双卡平滑胜率|机制推断)/.test(line)
+  )
   if (!reason || /暂无有效|样本过少|基于同英雄/.test(reason)) return undefined
   if (/敌方.*前排/.test(reason)) return '针对敌方前排'
   if (/缺少坦克|无坦克前排|前排/.test(reason)) return '补全队伍前排'
@@ -99,13 +102,16 @@ export function buildAugmentActionDirective(
     }
     if (increments.length) {
       const names = increments.map((id) => bundle.items[id]?.name ?? id).join('+')
-      const comboPrefix = ev.comboName ? `连招【${ev.comboName}】· ` : ''
+      const comboPrefix =
+        ev.comboName && !ev.comboSample && !ev.comboBasis ? `连招【${ev.comboName}】· ` : ''
       return `${comboPrefix}选后补【${names}】`
     }
   }
-  if (ev.comboName) {
+  if (ev.comboName && !ev.comboSample) {
+    if (ev.comboBasis) return ev.comboName
+    if (ev.comboPartnerName?.includes('、')) return compact('联动【' + ev.comboPartnerName + '】')
     const partner = ev.comboPartnerName
-      ? `配已拿【${ev.comboPartnerName}】质变`
+      ? `配已拿【${ev.comboPartnerName}】联动`
       : '已成型，放大联动'
     return compact(`连招【${ev.comboName}】：${partner}`)
   }
@@ -161,6 +167,8 @@ export function buildAugmentActionDirective(
   const situation = situationalText(ev)
   if (situation) return situation
   if (ev.referenceOnly || ev.lowSampleRelative) return '样本偏少，按英雄机制酌情决定'
+  if ((ev.roundSample || ev.comboSample) && ev.routePreview)
+    return '路线 · ' + ev.routePreview.title.replace(/^若选【.*?】：/, '')
   if (ev.isRecommendedPick) return '本英雄高胜率单卡，顺现有出装拿'
   return '平稳过渡卡，优先看首选或留刷新'
 }

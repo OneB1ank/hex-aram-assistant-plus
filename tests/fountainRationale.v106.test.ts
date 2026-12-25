@@ -195,7 +195,18 @@ describe('v1.0.6 one-sentence fountain arbitration', () => {
   ] as const)('explains percent penetration for %s', (field) => {
     const view = setup()
     view.context.threatRadar[field] = 2
-    assertRationale(view.run([step('打坦穿透', '3135')]), 'counter', '百分比穿透')
+    if (field === 'enemyArmorStackers') {
+      expect(view.run([step('打坦穿透', '3135')])).toBeNull()
+      view.context.effectiveStyle = 'AD_CRIT'
+      assertRationale(view.run([step('打坦穿透', '3036')]), 'counter', '百分比穿透')
+    } else {
+      if (field === 'enemyMrStackers') {
+        view.context.effectiveStyle = 'AD_CRIT'
+        expect(view.run([step('打坦穿透', '3036')])).toBeNull()
+        view.context.effectiveStyle = 'AP'
+      }
+      assertRationale(view.run([step('打坦穿透', '3135')]), 'counter', '百分比穿透')
+    }
   })
 
   it.each([true, false])(

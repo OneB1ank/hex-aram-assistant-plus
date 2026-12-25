@@ -5,6 +5,7 @@ import {
   liveItemIds,
   type RawLiveAllGameData
 } from './liveApiData'
+import { EnemyInventory } from './enemyInventory'
 import https from 'node:https'
 import { hasActiveGameWindow } from './windowTracker'
 import type {
@@ -29,6 +30,7 @@ export interface LiveMatchSnapshot {
   allyHeroIds: string[]
   enemyHeroIds: string[]
   enemyPlayers: EnemyPlayerLiveInfo[]
+  enemyPurchases?: ReturnType<EnemyInventory['observe']>['purchases']
   allyPlayers?: AllyPlayerLiveInfo[]
   lastKillerHeroId?: string | null
   currentLevel: number
@@ -93,6 +95,7 @@ export class ReadOnlyLiveWatcher {
   private consecutiveLiveFailures = 0
   private windowMissingSince: number | null = null
   private endedGameReported = false
+  private inventory = new EnemyInventory()
   private getHeroes: () => Record<string, HeroMeta>
   private onUpdate: (snapshot: LiveMatchSnapshot | null) => void
   private readMode: () => Promise<GameflowModeEvidence | null>
@@ -124,6 +127,7 @@ export class ReadOnlyLiveWatcher {
   }
 
   stop(): void {
+    this.inventory.reset()
     this.generation++
     this.agent?.destroy()
     this.agent = null
@@ -159,6 +163,7 @@ export class ReadOnlyLiveWatcher {
           snap.allyHeroIds.join(','),
           livePlayerProjection(snap.allyPlayers ?? []),
           snap.isDead ? snap.lastKillerHeroId : null,
+          JSON.stringify(snap.enemyPurchases),
           livePlayerProjection(snap.enemyPlayers, snap.isDead || this.detailsVisible())
         ].join('|')
       : 'null'
@@ -205,6 +210,7 @@ export class ReadOnlyLiveWatcher {
           this.hadActiveGame = false
           this.endedGameReported = false
           this.windowMissingSince = null
+          this.inventory.reset()
           this.emitIfChanged(null)
           perfTelemetry.setActive(false)
         }
@@ -252,6 +258,8 @@ export class ReadOnlyLiveWatcher {
         [...allyHeroIds, ...enemyHeroIds].sort()
       ])
       let modeSupport: GameModeSupport
+      if (this.lastSnapshot && gameTimeSec + 5 < this.lastSnapshot.gameTimeSec)
+        this.modeLatch = null
       if (this.modeLatch?.key === latchKey) {
         modeSupport = this.modeLatch.support
         perfTelemetry.record('lcuModeSkippedByLatchCount')
@@ -283,6 +291,11 @@ export class ReadOnlyLiveWatcher {
         this.melee = !this.melee
         this.rangeChangeTicks = 0
       }
+      if (modeSupport.status !== 'supported') this.inventory.reset()
+      const tracked =
+        modeSupport.status === 'supported'
+          ? this.inventory.observe(modeSupport.gameId ?? latchKey, gameTimeSec, enemyPlayers)
+          : { players: enemyPlayers, purchases: [] }
       const snapshot: LiveMatchSnapshot = {
         inGame: true,
         playerCount: data.allPlayers.length,
@@ -290,7 +303,8 @@ export class ReadOnlyLiveWatcher {
         myHeroId,
         allyHeroIds,
         enemyHeroIds,
-        enemyPlayers,
+        enemyPlayers: tracked.players,
+        enemyPurchases: tracked.purchases,
         allyPlayers,
         lastKillerHeroId,
         currentLevel: level,
@@ -308,6 +322,7 @@ export class ReadOnlyLiveWatcher {
       this.emitIfChanged(snapshot, gameEnded)
       this.onLiveTick(snapshot)
       if (gameEnded) {
+        this.inventory.reset()
         this.hadActiveGame = false
         this.modeLatch = null
         this.melee = undefined

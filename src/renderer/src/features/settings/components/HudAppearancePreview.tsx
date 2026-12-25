@@ -40,6 +40,7 @@ export const PREVIEW_CANDIDATE: SituationalAugmentEval = {
   },
   funSignal: { level: 'high', label: '爽局质变', reason: '技能暴击带来爆发提升' },
   routeFitTag: 'AP 技能输出',
+  actionDirective: '选后补【影焰】',
   situationReasons: ['技能暴击与当前输出路线契合'],
   routePreview: {
     title: '若选【珠光护手】：AP 技能输出',

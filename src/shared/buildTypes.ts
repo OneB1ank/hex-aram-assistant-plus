@@ -40,6 +40,10 @@ export interface AugmentSelectionState {
   phase: 'unobserved' | 'offered' | 'dismissed' | 'confirmed'
   milestone: number
   offerId: string
+  /** Per-offer observation. Undefined remaining means the player has not supplied a budget. */
+  rerolls?: { observed: number; remaining?: number }
+  /** A replacement needs a click plus a different observed card at the same position. */
+  spentSlots?: number[]
   candidateIds: string[]
 }
 

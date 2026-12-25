@@ -1,5 +1,5 @@
 import type { AugmentMeta, GameLiveState, SeedBundle } from '@shared/types'
-import { findGoldenAugmentCombo } from './augmentCombos'
+import { evaluatePairs, type PairEvidence } from './augmentPairEvidence'
 import { augmentEffect } from './augmentItemRules'
 import { classifyCardTraits } from './augmentTraits'
 import { completedItemIds, ownsItemOrEvolution } from './itemConstraints'
@@ -18,14 +18,16 @@ export function evaluateAugmentFunSignal(
   bundle: SeedBundle,
   state: GameLiveState,
   ctx: GlobalMatchContext,
-  meta: AugmentMeta
+  meta: AugmentMeta,
+  pair: PairEvidence | null | undefined = evaluatePairs(bundle, ctx, meta),
+  effect = augmentEffect(bundle, meta.id)
 ): {
   signal?: FunSignal
   balancedBonus: number
   routeFitTag?: string
 } {
-  const effect = augmentEffect(bundle, meta.id)
-  const traits = classifyCardTraits(meta, [...meta.tags, ...(effect.synergyTags ?? [])])
+  const tags = effect.synergyTags
+  const traits = classifyCardTraits(meta, tags?.length ? [...meta.tags, ...tags] : meta.tags)
   const target =
     effect.shiftsStyleTo ??
     (/巫师式思考|超凡邪恶|沃格勒特的巫师帽/.test(meta.name) ? 'AP' : undefined)
@@ -70,37 +72,18 @@ export function evaluateAugmentFunSignal(
     if (completedItemIds(bundle, state.currentItemIds).length >= 5)
       routeFitTag = '装备栏已满·升级需换格'
   }
-  const golden = findGoldenAugmentCombo(ctx.pickedMetas, meta)
-  if (golden)
+  if (pair?.comboName)
     return {
       routeFitTag,
       balancedBonus: 0,
       signal: {
         level: 'high',
-        label: '⚡ 黄金连招',
-        reason: `${golden.reason}；机制推断，非实测联合胜率`,
-        bonusPoints: 3
+        label: pair.observed ? '⚡ 组合观测亮点' : '⚡ 黄金连招',
+        reason: pair.reason,
+        bonusPoints: pair.observed ? 2.4 : 3
       }
     }
-  const observed = bundle.heroAugmentCombos?.[ctx.myHero?.id ?? '']?.find(
-    (row) =>
-      row.games >= 100 &&
-      row.augmentIds.length === 2 &&
-      row.augmentIds.includes(meta.id) &&
-      row.augmentIds.every((id) => id === meta.id || state.pickedAugmentIds.includes(id)) &&
-      row.wins / row.games > (ctx.myHero?.smoothedWinRate ?? 0.5)
-  )
-  if (observed)
-    return {
-      routeFitTag,
-      balancedBonus: 0,
-      signal: {
-        level: 'high',
-        label: '⚡ 组合观测亮点',
-        reason: '同英雄双卡组合存在正向观测，相关关系不代表选择收益',
-        bonusPoints: 2.4
-      }
-    }
+  if (pair?.observed) return { routeFitTag, balancedBonus: 0 }
   const brawlCore =
     /歌利亚巨人|钢化你心|坦克引擎|高压锅|升级：献祭|巨像的勇气|重量级打击手|心之钢|叠角龙/.test(
       meta.name

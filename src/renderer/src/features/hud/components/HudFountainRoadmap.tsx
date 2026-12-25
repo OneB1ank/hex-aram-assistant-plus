@@ -1,8 +1,37 @@
 import React, { useRef, useState } from 'react'
+import type { PurchaseChoice } from '@shared/mayhem'
 import type { ItemMeta, OverlayOpacityMode, TacticalAdvice } from '@shared/types'
 import { resolveFountainSurface } from '../hudConstants'
 import { HudFountainItemStrip } from './HudFountainItemStrip'
 
+export function PurchaseReference({
+  choice,
+  items
+}: {
+  choice: PurchaseChoice
+  items: Record<string, ItemMeta>
+}) {
+  const item = items[choice.itemId]
+  if (!item) return null
+  const basis = choice.order ? '三件顺序' : '第 ' + choice.position + ' 件'
+  const details =
+    choice.order?.map((k) => items[k]?.name).join(' → ') ?? '该购买位置的独立样本，鞋履也占一格'
+  return (
+    <div
+      data-hud-role="purchase-observation"
+      title={details + ' · 观测胜率 ' + (choice.winRate * 100).toFixed(2) + '%'}
+      className="flex justify-between items-center gap-1 text-[11px] leading-4 text-slate-300"
+    >
+      <span className="min-w-0 truncate">
+        {choice.augmentId ? '已选强化样本' : '本英雄样本'} ·{' '}
+        <b className="text-slate-100">{item.name}</b>
+      </span>
+      <span className="shrink-0">
+        {basis} · {choice.games.toLocaleString('zh-CN')} 场 · ARAMKit
+      </span>
+    </div>
+  )
+}
 interface HudFountainRoadmapProps {
   advice: TacticalAdvice
   items: Record<string, ItemMeta>
@@ -23,6 +52,9 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
   const [routeError, setRouteError] = useState('')
   const [changingRoute, setChangingRoute] = useState(false)
   const routeLock = useRef(false)
+  const reference =
+    advice.purchaseOptions?.find((row) => row.itemId === advice.immediateNextItem?.itemId) ??
+    advice.purchaseOptions?.[0]
   const routes = advice.availableArchetypes?.filter((route) => route.isRealPath) ?? []
   const tags: { label: string; reason: string }[] = advice.dynamicBuildPlan
     .filter((step) => !step.owned && ['重伤克制', '打坦穿透', '防秒抗性'].includes(step.sourceTag))
@@ -61,12 +93,18 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
       onMouseEnter={enterInteractive}
       onMouseLeave={leaveInteractive}
       style={{ maxHeight: Math.min(180, maxHeight) }}
-      className={`pointer-events-auto mt-1.5 w-[440px] max-w-[90vw] overflow-hidden rounded-lg border p-2.5 shadow-xl space-y-2 ${resolveFountainSurface(opacityMode)}`}
+      className={`pointer-events-auto mt-1.5 w-[440px] max-w-[90vw] overflow-hidden overflow-y-auto rounded-lg border p-2.5 shadow-xl space-y-1.5 ${resolveFountainSurface(opacityMode)}`}
     >
       <HudFountainItemStrip advice={advice} items={items} />
+      {reference && <PurchaseReference choice={reference} items={items} />}
+      {advice.enemyPurchaseNote && (
+        <div className="truncate text-[10px] text-sky-200" data-hud-role="enemy-purchase">
+          {advice.enemyPurchaseNote}
+        </div>
+      )}
       <div
         data-hud-role="fountain-key-tags"
-        className="flex h-6 min-w-0 items-center gap-1 overflow-hidden text-[9px] text-amber-200"
+        className="flex h-6 min-w-0 items-center gap-1 overflow-hidden text-[11px] text-amber-200"
       >
         {uniqueTags
           .filter((tag) => !advice.fountainRationale || tag.label.startsWith('铁砧'))
@@ -96,7 +134,7 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
       </div>
       {(routes.length > 0 || advice.activeArchetypeId || advice.route.pivotSuggestion) && (
         <div
-          className="flex h-6 items-center gap-1 overflow-hidden text-[9px]"
+          className="flex h-6 items-center gap-1 overflow-hidden text-[11px]"
           aria-label="快速切换流派"
         >
           <button

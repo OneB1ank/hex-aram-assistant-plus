@@ -1,15 +1,25 @@
-import React, { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react'
+// Keep the desktop catalogs and their styles out of the in-game overlay.
+import './theme/workspace.css'
+import './theme/guide.css'
+import './theme/explorer.css'
 import { SimulatorBar } from './components/SimulatorBar'
 import { TierRadar } from './components/TierRadar'
 import { HeroGuide } from './components/HeroGuide'
 import { EnvironmentReadinessStrip } from './components/EnvironmentReadinessStrip'
-import { SettingsCenter } from './features/settings/SettingsCenter'
 import { Button } from '@/components/ui/button'
 import { useWorkspaceBootstrap } from './hooks/useWorkspaceBootstrap'
 import type { MainViewTab, SettingsSectionId } from '@shared/types'
 import { matchesShortcut } from '@shared/shortcutKeys'
 import { ipcErrorMessage } from './lib/ipcError'
 
+const Directory = React.memo(TierRadar)
+const ActiveGuide = React.memo(HeroGuide)
+const SettingsCenter = lazy(() =>
+  import('./features/settings/SettingsCenter').then((module) => ({
+    default: module.SettingsCenter
+  }))
+)
 const AugmentDex = lazy(() =>
   import('./components/AugmentDex').then((m) => ({ default: m.AugmentDex }))
 )
@@ -30,12 +40,16 @@ export const MainWorkspace: React.FC = () => {
   const [dexFocus, setDexFocus] = useState<{ id: string; seq: number } | null>(null)
   const [commandOpen, setCommandOpen] = useState(false)
   const [firstRunTourActive, setFirstRunTourActive] = useState(false)
-  const autoGuidedRef = useRef(false)
+  // A live gold / timer update must not rebuild 173 rows or the open guide.
+  const favorite = ws.handleToggleFavoriteHero
+  const toggleFavorite = useCallback(() => {
+    if (ws.selectedHeroId) void favorite(ws.selectedHeroId)
+  }, [ws.selectedHeroId, favorite])
 
-  const jumpToAugment = (aid: string): void => {
+  const jumpToAugment = useCallback((aid: string): void => {
     setDexFocus((prev) => ({ id: aid, seq: (prev?.seq ?? 0) + 1 }))
     setMainView('augments')
-  }
+  }, [])
 
   useEffect(() => {
     document.documentElement.dataset.fontScale = ws.prefs?.uiFontScale || 'comfortable'
@@ -43,18 +57,6 @@ export const MainWorkspace: React.FC = () => {
       delete document.documentElement.dataset.fontScale
     }
   }, [ws.prefs?.uiFontScale])
-
-  // On first launch, enter Settings with the unified Settings Guide active.
-  // Players can customize as they walk through, or skip anytime to use the pre-tuned defaults.
-  useEffect(() => {
-    if (!ws.prefs || autoGuidedRef.current) return
-    autoGuidedRef.current = true
-    if (ws.prefs.onboardingDismissed === false) {
-      setSettingsSection('general')
-      setMainView('settings')
-      setFirstRunTourActive(true)
-    }
-  }, [ws.prefs])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
@@ -88,7 +90,14 @@ export const MainWorkspace: React.FC = () => {
   if (!ws.meta || !ws.gameState || !ws.settings || !ws.prefs) {
     return (
       <div className="h-screen w-screen flex items-center justify-center bg-background text-primary text-sm">
-        正在加载海斗攻略图鉴...
+        {ws.bootstrapFailed ? (
+          <div className="hb-load-error" role="alert">
+            暂时无法读取本地数据
+            <Button onClick={ws.retryBootstrap}>重新加载</Button>
+          </div>
+        ) : (
+          '正在加载海斗攻略图鉴…'
+        )}
       </div>
     )
   }
@@ -117,7 +126,7 @@ export const MainWorkspace: React.FC = () => {
 
   return (
     <div
-      className={`h-screen w-screen flex flex-col bg-background text-foreground overflow-hidden ${
+      className={`hb-workspace h-screen w-screen flex flex-col bg-background text-foreground overflow-hidden ${
         !isMac ? 'border border-primary/22' : ''
       }`}
     >
@@ -152,6 +161,28 @@ export const MainWorkspace: React.FC = () => {
         }}
       />
 
+      {!ws.prefs.onboardingDismissed && mainView === 'heroes' && (
+        <div className="hb-welcome">
+          <span>首次使用 · 需要调整快捷键、识屏或悬浮窗位置时，可打开设置向导。</span>
+          <button
+            type="button"
+            onClick={() => {
+              setSettingsSection('general')
+              setFirstRunTourActive(true)
+              setMainView('settings')
+            }}
+          >
+            快速设置
+          </button>
+          <button
+            type="button"
+            aria-label="关闭首次使用提示"
+            onClick={() => void updatePrefs({ onboardingDismissed: true })}
+          >
+            关闭
+          </button>
+        </div>
+      )}
       {ws.toast && (
         <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-4 py-1.5 rounded-full bg-[#142338] border border-accent/50 text-xs text-foreground shadow-xl">
           {ws.toast}
@@ -201,42 +232,44 @@ export const MainWorkspace: React.FC = () => {
       )}
 
       {mainView === 'settings' ? (
-        <SettingsCenter
-          settings={ws.settings}
-          prefs={ws.prefs}
-          meta={ws.meta}
-          shortcutStatus={ws.shortcutStatus}
-          updateState={ws.updateState}
-          syncing={ws.syncing}
-          activeSection={settingsSection}
-          focusHotkeysOcrRequest={focusHotkeysOcrRequest}
-          focusDiagnosticsRequest={focusDiagnosticsRequest}
-          firstRunTour={firstRunTourActive}
-          onFinishFirstRunTour={() => finishFirstRunTour(true)}
-          onSelectSection={setSettingsSection}
-          onSyncNow={ws.handleSyncNow}
-          onUpdatePrefs={updatePrefs}
-          onUpdateSettings={async (nextSettings) => {
-            const updated = await window.hexbuddy.saveSettings(nextSettings)
-            ws.setSettings(updated)
-            const st = await window.hexbuddy.getShortcutStatus()
-            ws.setShortcutStatus(st)
-          }}
-          onResetAll={async () => {
-            const res = await window.hexbuddy.resetAllToDefaults()
-            ws.setSettings(res.settings)
-            ws.setPrefs(res.prefs)
-            ws.setShortcutStatus(res.shortcutStatus)
-            return res.message
-          }}
-          onImportedConfig={(payload) => {
-            if (payload.settings) ws.setSettings(payload.settings)
-            if (payload.prefs) ws.setPrefs(payload.prefs)
-            if (payload.shortcutStatus) ws.setShortcutStatus(payload.shortcutStatus)
-          }}
-          onCacheCleared={ws.handleCacheCleared}
-          onNotify={ws.showNotice}
-        />
+        <Suspense fallback={<div className="hb-loading">正在打开设置…</div>}>
+          <SettingsCenter
+            settings={ws.settings}
+            prefs={ws.prefs}
+            meta={ws.meta}
+            shortcutStatus={ws.shortcutStatus}
+            updateState={ws.updateState}
+            syncing={ws.syncing}
+            activeSection={settingsSection}
+            focusHotkeysOcrRequest={focusHotkeysOcrRequest}
+            focusDiagnosticsRequest={focusDiagnosticsRequest}
+            firstRunTour={firstRunTourActive}
+            onFinishFirstRunTour={() => finishFirstRunTour(true)}
+            onSelectSection={setSettingsSection}
+            onSyncNow={ws.handleSyncNow}
+            onUpdatePrefs={updatePrefs}
+            onUpdateSettings={async (nextSettings) => {
+              const updated = await window.hexbuddy.saveSettings(nextSettings)
+              ws.setSettings(updated)
+              const st = await window.hexbuddy.getShortcutStatus()
+              ws.setShortcutStatus(st)
+            }}
+            onResetAll={async () => {
+              const res = await window.hexbuddy.resetAllToDefaults()
+              ws.setSettings(res.settings)
+              ws.setPrefs(res.prefs)
+              ws.setShortcutStatus(res.shortcutStatus)
+              return res.message
+            }}
+            onImportedConfig={(payload) => {
+              if (payload.settings) ws.setSettings(payload.settings)
+              if (payload.prefs) ws.setPrefs(payload.prefs)
+              if (payload.shortcutStatus) ws.setShortcutStatus(payload.shortcutStatus)
+            }}
+            onCacheCleared={ws.handleCacheCleared}
+            onNotify={ws.showNotice}
+          />
+        </Suspense>
       ) : mainView === 'augments' ? (
         <Suspense
           fallback={
@@ -246,6 +279,7 @@ export const MainWorkspace: React.FC = () => {
           }
         >
           <AugmentDex
+            meta={ws.meta}
             augments={ws.augments}
             heroes={ws.heroes}
             initialAugmentId={dexFocus?.id ?? null}
@@ -258,26 +292,37 @@ export const MainWorkspace: React.FC = () => {
         </Suspense>
       ) : (
         <div className="flex-1 flex min-h-0">
-          <TierRadar
+          <Directory
             heroes={ws.heroes}
             selectedHeroId={ws.selectedHeroId}
             favoriteHeroIds={ws.prefs.favoriteHeroIds}
             onSelectHero={ws.setSelectedHeroId}
-            onToggleFavorite={ws.handleToggleFavoriteHero}
+            onToggleFavorite={favorite}
           />
 
-          {ws.heroGuide ? (
-            <HeroGuide
+          {ws.heroGuide && ws.heroGuide.hero.id === ws.selectedHeroId ? (
+            <ActiveGuide
               guide={ws.heroGuide}
               augments={ws.augments}
               items={ws.items}
               isFavorite={isHeroFav}
-              onToggleFavorite={() =>
-                ws.selectedHeroId && ws.handleToggleFavoriteHero(ws.selectedHeroId)
-              }
+              onToggleFavorite={toggleFavorite}
               onOpenInAugmentDex={jumpToAugment}
             />
-          ) : null}
+          ) : (
+            <div role="status" className="hb-loading">
+              {ws.guideFailed ? (
+                <div className="hb-load-error">
+                  暂时无法读取这位英雄的攻略
+                  <Button onClick={ws.retryGuide}>重新读取攻略</Button>
+                </div>
+              ) : ws.selectedHeroId ? (
+                '正在读取英雄攻略…'
+              ) : (
+                '当前数据没有可用英雄'
+              )}
+            </div>
+          )}
         </div>
       )}
 

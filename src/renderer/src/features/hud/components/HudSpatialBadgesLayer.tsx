@@ -1,3 +1,4 @@
+import { RerollCounter, RerollReadout } from './RerollCounter'
 import React, { useEffect, useRef, useState } from 'react'
 import { Dices, ShieldCheck } from 'lucide-react'
 import { computeClientBenchSlotLayout, type GameAugmentCardBox } from '@shared/layoutGeometry'
@@ -130,6 +131,9 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
   leaveInteractive
 }) => {
   const evalByAugId = new Map((advice?.situationalCandidates || []).map((ev) => [ev.augmentId, ev]))
+  const pickedNames = hasThreePick
+    ? [...new Set(gameState.pickedAugmentIds)].map((id) => augments[id]?.name).filter(Boolean)
+    : []
   const champSelectSessionKey =
     `${isChampSelect ? 'champ-select' : 'other'}:${gameState.connectionMode}:` +
     (gameState.modeSupport?.gameId ?? gameState.simulatorScene ?? '')
@@ -233,11 +237,22 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
               offsetY,
               gameState.clientZoomScale
             )
+            const waiting = gameState.waitingBenchHeroIds?.includes(sug.heroId) ?? false
+            const lineup = advice?.champSelectBrief?.lineup
+            const included = lineup?.plan?.inIds.includes(sug.heroId)
+            const upgrade =
+              advice?.champSelectBrief?.teamCallout?.kind === 'power-upgrade' &&
+              advice.champSelectBrief.teamCallout.candidateHeroIds.includes(sug.heroId)
             const isHot =
-              sug.isFavorite ||
-              Boolean(sug.matchedGap) ||
-              sug.deltaVsCurrent >= 0.02 ||
-              sug.tier === 'T0'
+              !waiting &&
+              (lineup
+                ? lineup.plan
+                  ? included === true
+                  : upgrade
+                : sug.isFavorite ||
+                  Boolean(sug.matchedGap) ||
+                  sug.deltaVsCurrent >= 0.02 ||
+                  sug.tier === 'T0')
             const scaledSlotUi = slot.uiScale * userHudScale
             const tagFontPx = Math.max(9.5, Math.round(11 * scaledSlotUi))
             const wrFontPx = Math.max(10.5, Math.round(12 * scaledSlotUi))
@@ -295,7 +310,13 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
                     isHot ? 'text-[#5CF2E5]' : 'text-[#E2C992]'
                   }`}
                 >
-                  {sug.shortTag}
+                  {waiting
+                    ? '等待中'
+                    : included
+                      ? '阵容补位'
+                      : lineup && !isHot && sug.matchedGap
+                        ? sug.tier
+                        : sug.shortTag}
                 </div>
                 <div
                   style={{ fontSize: `${wrFontPx}px` }}
@@ -340,8 +361,10 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
                       {sug.deltaVsCurrent >= 0 ? '+' : ''}
                       {(sug.deltaVsCurrent * 100).toFixed(1)}pp
                     </div>
-                    <div className="mt-1 text-[11px] leading-snug text-slate-300">{sug.reason}</div>
-                    {sug.matchedGap && (
+                    <div className="mt-1 text-[11px] leading-snug text-slate-300">
+                      {waiting ? '暂不可选' : sug.reason}
+                    </div>
+                    {!waiting && sug.matchedGap && (!lineup || included) && (
                       <div className="mt-0.5 text-[11px] text-amber-200">
                         阵容补位：{TEAM_GAP_LABELS[sug.matchedGap]}
                       </div>
@@ -383,6 +406,8 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
           brief={advice?.champSelectBrief}
           hero={gameState.myHeroId ? heroes[gameState.myHeroId] : undefined}
           benchList={benchList}
+          waitingIds={gameState.waitingBenchHeroIds}
+          detailed={densityMode === 'detailed'}
           heroes={heroes}
           clientEffective={clientEffective}
           hudUiScale={hudUiScale}
@@ -444,7 +469,7 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
         <div className="absolute inset-0 pointer-events-none z-30">
           {advice?.rerollAdvice && cardBoxes.length > 0 && (
             <div
-              title={advice.rerollAdvice.limitation}
+              aria-label={advice.rerollAdvice.limitation}
               style={{
                 left: `${Math.round(viewportW / 2 + (offsetX / 100) * viewportW)}px`,
                 top: `${
@@ -458,7 +483,7 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
                 transform: `translateX(-50%) scale(${hudUiScale})`,
                 transformOrigin: 'top center'
               }}
-              className={`absolute px-3 py-1 rounded-lg border shadow-xl flex items-center gap-1.5 text-[11.5px] font-semibold whitespace-normal text-center ${
+              className={`absolute w-max px-3 py-1 rounded-lg border shadow-xl flex items-center gap-2.5 text-[12px] font-semibold whitespace-normal text-center ${
                 advice.rerollAdvice.shouldReroll
                   ? 'bg-[#28120B]/94 border-amber-400/75 text-amber-200'
                   : 'bg-[#081924]/92 border-[#0AC8B9]/55 text-[#E2F7F5]'
@@ -469,8 +494,20 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
               ) : (
                 <ShieldCheck className="w-3.5 h-3.5 text-[#3CE6D8] shrink-0" />
               )}
-              <span className="text-[10px] opacity-70 shrink-0">规则参考</span>
-              <span>{advice.rerollAdvice.summary}</span>
+              {pickedNames.length > 0 && (
+                <span
+                  data-hud-role="picked-augments"
+                  className="truncate max-w-[28em] text-slate-100 border-r border-white/20 pr-2"
+                >
+                  <span className="text-slate-300">已选 </span>
+                  {pickedNames.join(' + ')}
+                </span>
+              )}
+              {gameState.pendingAugmentConfirmation && (
+                <span className="text-amber-200 shrink-0">有强化待确认</span>
+              )}
+              <RerollCounter state={gameState} enter={enterInteractive} leave={leaveInteractive} />
+              <RerollReadout advice={advice.rerollAdvice} />
             </div>
           )}
 
@@ -512,6 +549,7 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
                   ev={ev}
                   isBest={isBest}
                   isTrap={isTrap}
+                  spent={gameState.augmentSelection?.spentSlots?.includes(slot.slotIndex)}
                   opacityMode={opacityMode}
                   densityMode={densityMode}
                 />

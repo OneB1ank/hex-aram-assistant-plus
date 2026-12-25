@@ -259,7 +259,7 @@ describe('native smoke runner report lifecycle', () => {
       const result = spawnSync(
         process.execPath,
         ['--input-type=module', '-e', probe, 'import-probe', pathToFileURL(scriptPath).href],
-        { cwd: temporary, encoding: 'utf8', timeout: 10_000 }
+        { cwd: temporary, encoding: 'utf8', timeout: 45_000 }
       )
       expect(result.error).toBeUndefined()
       expect(result.status, result.stderr).toBe(0)

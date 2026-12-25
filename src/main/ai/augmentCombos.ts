@@ -1,4 +1,5 @@
-import type { AugmentMeta, HeroMeta } from '@shared/types'
+import { hardAugmentConflict } from '@shared/augmentCompatibility'
+import type { AugmentMeta, DatasetMetadata, HeroMeta } from '@shared/types'
 import type { GlobalMatchContext } from './matchContext'
 import { adviseStatAnvil, type StatAnvilInputs } from './statAnvilAdvisor'
 
@@ -158,35 +159,56 @@ const GOLDEN_COMBO_RULES: ComboArchetypeRule[] = [
   }
 ]
 
+// Each picked card matches just a few sides of the rule table. Keep those in
+// original order so ties and the two same-side healing cards behave as before.
+function matchingRules(name: string) {
+  return GOLDEN_COMBO_RULES.map((rule) => ({
+    rule,
+    a: rule.groupA.test(name),
+    b: rule.groupB.test(name)
+  })).filter((side) => side.a || side.b)
+}
+const matchingByCard = new WeakMap<
+  AugmentMeta,
+  { name: string; sides: ReturnType<typeof matchingRules> }
+>()
+function pickedRules(meta: AugmentMeta) {
+  const cached = matchingByCard.get(meta)
+  if (cached?.name === meta.name) return cached.sides
+  const sides = matchingRules(meta.name)
+  matchingByCard.set(meta, { name: meta.name, sides })
+  return sides
+}
+
 export function findGoldenAugmentCombo(
   pickedMetas: AugmentMeta[],
-  candidateMeta: AugmentMeta
+  candidateMeta: AugmentMeta,
+  allPicked = pickedMetas
 ): GoldenComboHit | null {
   if (pickedMetas.length === 0) return null
   const cName = candidateMeta.name
 
-  const hasBackToBasics = pickedMetas.some((m) => m.id === '1004' || m.name.includes('回归基本功'))
+  const hasBackToBasics = allPicked.some((m) => m.id === '1004' || m.name.includes('回归基本功'))
   let best: GoldenComboHit | null = null
+  let specificity = 0
   for (const pm of pickedMetas) {
     if (pm.id === candidateMeta.id) continue
     const pName = pm.name
-    for (const rule of GOLDEN_COMBO_RULES) {
+    for (const { rule, a, b } of pickedRules(pm)) {
       if (hasBackToBasics && rule.comboName === '大招毁天灭地') continue
       const hugDeathRing =
         rule.comboName === '永动机奶盾折磨' &&
         ((/死亡之环/.test(pName) && /一起抱抱/.test(cName)) ||
           (/一起抱抱/.test(pName) && /死亡之环/.test(cName)))
-      const hitAB = (rule.groupA.test(pName) && rule.groupB.test(cName)) || hugDeathRing
-      const hitBA = (rule.groupB.test(pName) && rule.groupA.test(cName)) || hugDeathRing
-      if (!hitAB && !hitBA) continue
-      const currentRule =
-        best && GOLDEN_COMBO_RULES.find((row) => row.comboName === best?.comboName)
+      if (!hugDeathRing && !(a && rule.groupB.test(cName)) && !(b && rule.groupA.test(cName)))
+        continue
+      const priority = rule.specificity ?? 0
       if (
         !best ||
-        (rule.specificity ?? 0) > (currentRule?.specificity ?? 0) ||
-        ((rule.specificity ?? 0) === (currentRule?.specificity ?? 0) &&
-          rule.bonusPoints > best.bonusPoints)
+        priority > specificity ||
+        (priority === specificity && rule.bonusPoints > best.bonusPoints)
       ) {
+        specificity = priority
         best = {
           comboName: rule.comboName,
           partnerName: pName,
@@ -199,29 +221,7 @@ export function findGoldenAugmentCombo(
   return best
 }
 
-const NON_ULT_EXCLUSION_RE = /回归基本功|终极九头蛇|舞会女王/
-const ULT_DEPENDENT_AUGMENT_IDS = new Set([
-  '1011',
-  '1088',
-  '1112',
-  '1194',
-  '1211',
-  '1344',
-  '1349',
-  '1413',
-  '2134',
-  '3055',
-  '3118'
-])
-const ULT_DEPENDENT_AUGMENT_RE =
-  /(?<!非)终极技能|施放终极|大招|终极刷新|终极唤醒|终极循环|终极不可阻挡|奥术公理|你摸不到|精怪魔法|杀戮时间到了|最终形态|和我一起困在这里|电涌力场/
-
-export function isUltDependentAugment(meta: AugmentMeta): boolean {
-  if (NON_ULT_EXCLUSION_RE.test(meta.name)) return false
-  if (ULT_DEPENDENT_AUGMENT_IDS.has(meta.id)) return true
-  const text = `${meta.name} ${meta.desc}`
-  return ULT_DEPENDENT_AUGMENT_RE.test(text)
-}
+export { isUltDependentAugment } from '@shared/augmentCompatibility'
 
 export interface OwnedItemConflictSignals {
   ownedRangedOnlyItemNames?: readonly string[]
@@ -235,19 +235,13 @@ export function evaluateSpecialConflicts(
   isManalessHero: boolean,
   _hasHardCc?: boolean,
   ownedUltimateItemNames: readonly string[] = [],
-  itemConflicts?: OwnedItemConflictSignals
+  itemConflicts?: OwnedItemConflictSignals & { dataset?: DatasetMetadata }
 ): SpecialConflictHit | null {
   const text = `${candidateMeta.name} ${candidateMeta.desc}`
   const isCandidateBackToBasics =
     candidateMeta.id === '1004' || candidateMeta.name.includes('回归基本功')
-  const hasBackToBasics = pickedMetas.some((m) => m.id === '1004' || m.name.includes('回归基本功'))
-  const hasUltAugment = pickedMetas.some(isUltDependentAugment)
-
-  // Hard conflict 1: Back to Basics physically disables ultimate-triggered augments.
-  if (
-    (hasBackToBasics && isUltDependentAugment(candidateMeta)) ||
-    (hasUltAugment && isCandidateBackToBasics)
-  ) {
+  const conflict = hardAugmentConflict(pickedMetas, candidateMeta, itemConflicts?.dataset)
+  if (conflict === 'ultimate') {
     return {
       hardConflict: true,
       penaltyPoints: -20,
@@ -256,12 +250,7 @@ export function evaluateSpecialConflicts(
     }
   }
 
-  // Hard conflict 2: mutually inverse stat conversions cancel each other out.
-  const hasAdToAp = pickedMetas.some((m) => m.id === '1205' || m.name.includes('物理转魔法'))
-  const hasApToAd = pickedMetas.some((m) => m.id === '1206' || m.name.includes('魔法转物理'))
-  const isCandidateAdToAp = candidateMeta.id === '1205' || candidateMeta.name.includes('物理转魔法')
-  const isCandidateApToAd = candidateMeta.id === '1206' || candidateMeta.name.includes('魔法转物理')
-  if ((hasAdToAp && isCandidateApToAd) || (hasApToAd && isCandidateAdToAp)) {
+  if (conflict === 'conversion') {
     return {
       hardConflict: true,
       penaltyPoints: -20,

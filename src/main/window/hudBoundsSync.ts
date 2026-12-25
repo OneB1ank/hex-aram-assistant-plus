@@ -145,7 +145,12 @@ export function syncHudBoundsToLeagueWindow(
   )
   const inLiveGame = Boolean(runtime.latestLive?.inGame && !newChampSelectMatch)
   const inChampSelect = Boolean(runtime.latestLcu?.inChampSelect && !inLiveGame)
-  const tracked = getActiveLeagueWindow(inChampSelect ? 'client' : 'game')
+  // Session discovery belongs to the LCU/live watchers. While disconnected,
+  // only an explicitly pinned HUD needs to follow a League window.
+  const tracked =
+    inLiveGame || inChampSelect || runtime.userPinnedHudWhileDisconnected
+      ? getActiveLeagueWindow(inChampSelect ? 'client' : 'game')
+      : null
   const latestMode = inLiveGame ? runtime.latestLive?.modeSupport : runtime.latestLcu?.modeSupport
   const modeStatus =
     latestMode?.status === 'unsupported'

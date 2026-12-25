@@ -294,6 +294,8 @@ export function recomputeRealGameState(): void {
       simulatorScene: undefined,
       ...(enteredNewMatch || support.status === 'unsupported'
         ? {
+            seenAugmentIds: undefined,
+            upgradeFirstReroll: undefined,
             augmentSelection: unobservedSelection(runtime.latestLive.currentLevel),
             selectedArchetypeId: null,
             buildPathId: undefined,
@@ -320,6 +322,7 @@ export function recomputeRealGameState(): void {
       clientZoomScale: null,
       enemyHeroIds: runtime.latestLive.enemyHeroIds,
       enemyPlayers: runtime.latestLive.enemyPlayers,
+      enemyPurchases: runtime.latestLive.enemyPurchases,
       allyPlayers: runtime.latestLive.allyPlayers ?? [],
       lastKillerHeroId: runtime.latestLive.lastKillerHeroId ?? null,
       currentLevel: runtime.latestLive.currentLevel,
@@ -428,6 +431,8 @@ export function recomputeRealGameState(): void {
       modeSupport: champSupport,
       simulatorScene: undefined,
       selectedArchetypeId: null,
+      seenAugmentIds: undefined,
+      upgradeFirstReroll: undefined,
       augmentSelection: undefined,
       myHeroId: runtime.latestLcu.myHeroId,
       allyHeroIds: runtime.latestLcu.allyHeroIds,
@@ -518,6 +523,8 @@ export function recomputeRealGameState(): void {
       suppressedInferredAugmentIds: [],
       pendingAugmentConfirmation: undefined,
       selectedArchetypeId: null,
+      seenAugmentIds: undefined,
+      upgradeFirstReroll: undefined,
       augmentSelection: undefined,
       isDead: false
     }

@@ -1,5 +1,11 @@
 import { ipcMain } from 'electron'
-import { cnStatsCollector, runtime, savePrefsToDisk, syncService } from '../state/runtimeStore'
+import {
+  cnStatsCollector,
+  personalHistory,
+  runtime,
+  savePrefsToDisk,
+  syncService
+} from '../state/runtimeStore'
 import type { CnStatsStatus } from '@shared/cnStatsTypes'
 
 function status(): CnStatsStatus {
@@ -11,6 +17,7 @@ function status(): CnStatsStatus {
   }
 }
 export function registerCnStatsIpc(): void {
+  ipcMain.handle('history:local', (_, action: unknown) => personalHistory.request(action))
   ipcMain.handle('cn-stats:flush-now', () => cnStatsCollector.triggerManualFlush())
   ipcMain.handle('cn-stats:get-status', () => status())
   ipcMain.handle('cn-stats:clear', async () => {

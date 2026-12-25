@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { readFile, rm } from 'node:fs/promises'
 import { parseSeedBundle } from '@shared/seedBundleSchema'
 import type { DatasetMetadata, SeedBundle } from '@shared/types'
+import { MayhemPack, mayhemLocation } from './mayhemPack'
 import { CnOverlayCoordinator } from './cnOverlayCoordinator'
 import { getCachedBundleBytes, readBundledFromDisk, writeCachedBundle } from './datasetCache'
 import { restoreBoundItemEvidence } from './boundItemMigration'
@@ -18,6 +19,7 @@ import {
   isSafeDatasetPath,
   materializeDatasetTables,
   MIRROR_BASES,
+  resolveBundledSeedPath,
   resolveCachedBundlePath,
   sha256Hex
 } from './syncHelpers'
@@ -28,6 +30,7 @@ const KIWI_CATALOG_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000
 
 export class DataSyncService {
   private bundle: SeedBundle | null = null
+  private mayhem?: MayhemPack
   private cnStats = new CnOverlayCoordinator((bundle) => {
     this.bundle = bundle
   })
@@ -80,7 +83,11 @@ export class DataSyncService {
 
   async init(): Promise<SeedBundle> {
     const cachedPath = resolveCachedBundlePath()
-    const bundled = await readBundledFromDisk()
+    const [bundled, supplement] = await Promise.all([
+      readBundledFromDisk(),
+      MayhemPack.open(mayhemLocation(resolveBundledSeedPath()))
+    ])
+    this.mayhem = supplement
 
     let cached: SeedBundle | null = null
     const hasCachedFile = existsSync(cachedPath)
@@ -112,16 +119,25 @@ export class DataSyncService {
     }
 
     await this.cnStats.applyBase(this.bundle)
-    return this.bundle!
+    return this.getBundle()
+  }
+
+  async getHeroBundle(heroId: string): Promise<SeedBundle> {
+    const base = this.getBundle()
+    return this.mayhem?.forHero(base, heroId) ?? base
+  }
+
+  async getHeroPurchases(heroId: string, augmentId: string | null) {
+    return this.mayhem?.purchases(this.getBundle(), heroId, augmentId) ?? null
   }
 
   getBundle(): SeedBundle {
     if (!this.bundle) throw new Error('DataSyncService 尚未初始化')
-    return this.bundle
+    return this.mayhem?.withProfiles(this.bundle) ?? this.bundle
   }
 
   getSeedBundle(): SeedBundle {
-    return this.cnStats.getSeedBundle() ?? this.getBundle()
+    return this.cnStats.getSeedBundle() ?? this.bundle ?? this.getBundle()
   }
 
   getMeta(): DatasetMetadata {
@@ -175,7 +191,7 @@ export class DataSyncService {
       }
       const bundled = await readBundledFromDisk()
       if (bundled) this.bundle = bundled
-      await this.cnStats.clear(this.getBundle())
+      await this.cnStats.clear(this.bundle ?? this.getBundle())
       return this.getMeta()
     })
   }
@@ -204,7 +220,8 @@ export class DataSyncService {
   }> {
     return this.enqueue(async () => {
       void this.refreshCnStats()
-      const current = this.getBundle()
+      // Keep the optional local profile view out of saved online snapshots.
+      const current = this.bundle ?? this.getBundle()
       if (!this.cnStats.canSync())
         return {
           updated: false,

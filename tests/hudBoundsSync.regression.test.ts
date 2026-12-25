@@ -106,6 +106,17 @@ afterEach(() => {
 })
 
 describe('WIN-P0-1 HUD topmost maintenance', () => {
+  it('skips window discovery while idle but still tracks a pinned HUD', () => {
+    mocks.runtime.latestLive = null
+    mocks.runtime.gameState = makeGameState()
+    mocks.tracked.mockClear()
+    syncHudBoundsToLeagueWindow()
+    expect(mocks.tracked).not.toHaveBeenCalled()
+    mocks.runtime.userPinnedHudWhileDisconnected = true
+    syncHudBoundsToLeagueWindow()
+    expect(mocks.tracked).toHaveBeenCalledOnce()
+  })
+
   it('raises only on foreground, explicit force and bounds events, never a timed keepalive', () => {
     syncHudBoundsToLeagueWindow()
     expect(win.moveTop).toHaveBeenCalledTimes(1)

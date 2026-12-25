@@ -44,6 +44,8 @@ vi.mock('react', async (original) => ({
     ]
   },
   useRef: (initial: unknown) => mocks.hooks.useRef(initial),
+  useCallback: (callback: (...args: never[]) => unknown, deps: DependencyList) =>
+    mocks.hooks.useCallback(callback, deps),
   useEffect: (effect: EffectCallback, deps?: DependencyList) => mocks.hooks.useEffect(effect, deps)
 }))
 import { useWorkspaceBootstrap } from '../src/renderer/src/hooks/useWorkspaceBootstrap'
@@ -334,4 +336,53 @@ describe('bootstrap ordering and subscription lifetime', () => {
     expect(workspace.prefs).toEqual(DEFAULT_USER_PREFERENCES)
     expect(workspace.shortcutStatus).toEqual(shortcutStatus)
   })
+})
+
+it('keeps favorite callbacks stable during live updates and refreshes them when the favorite list changes', async () => {
+  const first = workspace.handleToggleFavoriteHero
+  mocks.game!(makeGameState({ currentGold: 1701 }))
+  workspace = await mocks.hooks.flush(useWorkspaceBootstrap)
+  expect(workspace.handleToggleFavoriteHero).toBe(first)
+  mocks.prefs!({ ...DEFAULT_USER_PREFERENCES, favoriteHeroIds: ['14'] })
+  workspace = await mocks.hooks.flush(useWorkspaceBootstrap)
+  expect(workspace.handleToggleFavoriteHero).not.toBe(first)
+})
+
+it.each(['missing', 'error', 'wrongHero'])(
+  'lets the same hero retry after a %s guide response',
+  async (error) => {
+    if (error === 'error') mocks.guide.mockRejectedValueOnce(new Error('unavailable'))
+    else mocks.guide.mockResolvedValueOnce(error === 'missing' ? null : { hero: seed.heroes['22'] })
+    mocks.catalog!(catalog)
+    workspace = await mocks.hooks.flush(useWorkspaceBootstrap)
+    expect(workspace.heroGuide).toBeNull()
+    expect(workspace.guideFailed).toBe(true)
+    workspace.retryGuide()
+    workspace = await mocks.hooks.flush(useWorkspaceBootstrap)
+    expect(workspace.guideFailed).toBe(false)
+    expect(workspace.heroGuide).toBe(guide)
+    expect(mocks.guide).toHaveBeenCalledTimes(3)
+    expect(mocks.bootstrap).toHaveBeenCalledOnce()
+  }
+)
+
+it('can restart a failed bootstrap without duplicating subscriptions or restarting the app', async () => {
+  const pending = pendingBootstrap()
+  mocks.unsubscribe.mockClear()
+  pending.reject(new Error('temporary read failure'))
+  workspace = await mocks.hooks.flush(useWorkspaceBootstrap)
+  expect(workspace.bootstrapFailed).toBe(true)
+  workspace.retryBootstrap()
+  workspace = await mocks.hooks.flush(useWorkspaceBootstrap)
+  expect(workspace.bootstrapFailed).toBe(false)
+  expect(workspace.heroGuide).toBe(guide)
+  expect(mocks.unsubscribe).toHaveBeenCalledTimes(5)
+})
+
+it('switches to a valid hero when the last selected one disappears from a catalog', async () => {
+  mocks.guide.mockResolvedValueOnce({ hero: seed.heroes['22'] })
+  mocks.catalog!({ ...catalog, heroes: { '22': seed.heroes['22'] } })
+  workspace = await mocks.hooks.flush(useWorkspaceBootstrap)
+  expect(workspace.selectedHeroId).toBe('22')
+  expect(workspace.heroGuide?.hero.id).toBe('22')
 })

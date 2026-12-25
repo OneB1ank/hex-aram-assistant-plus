@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module'
-import { join, resolve } from 'node:path'
+import { join, resolve, win32 } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import packageJson from '../package.json'
 
@@ -51,6 +51,24 @@ describe('packager glob compatibility', () => {
       expect(filter(join(root, path), { isDirectory: () => false }), path).toBe(false)
     }
     expect(filter(join(root, 'resources'), { isDirectory: () => true })).toBe(true)
+  })
+
+  it('ships the optional Mayhem data once as a seekable Windows resource', () => {
+    const root = win32.resolve('packager-fixture')
+    const filter = new FileMatcher(
+      root,
+      win32.resolve('packaged-fixture'),
+      (s) => s,
+      packageJson.build.files
+    ).createFilter()
+    const dir = win32.join('resources', 'seed-data')
+    const filename = win32.join(root, dir, 'mayhem.hbm')
+    expect(filter(filename, { isDirectory: () => false })).toBe(false)
+    expect(
+      packageJson.build.win.extraResources.some(
+        ({ from, to }) => win32.normalize(from) === dir && to === 'seed-data'
+      )
+    ).toBe(true)
   })
 
   it('preserves literal directories, exclusions and native addon unpacking', () => {

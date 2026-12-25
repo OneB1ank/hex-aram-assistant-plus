@@ -71,7 +71,19 @@ export function adviceContextKey(state: GameLiveState | null, heroId: string | n
     state.connectionMode,
     state.modeSupport?.status || '',
     state.modeSupport?.gameId || '',
-    state.simulatorScene || ''
+    state.simulatorScene || '',
+    state.pickedAugmentIds.join(','),
+    hasActiveAugmentOffer(state)
+      ? JSON.stringify([
+          state.augmentSelection?.offerId,
+          state.candidateAugmentIds,
+          state.cardSlots.map((slot) => [slot.slotIndex, slot.augmentId]),
+          state.unrecognizedCardSlots,
+          state.augmentSelection?.spentSlots,
+          state.augmentSelection?.rerolls?.remaining,
+          state.upgradeFirstReroll
+        ])
+      : ''
   ].join('|')
 }
 

@@ -1,4 +1,5 @@
 import type { SeedBundle } from './types'
+import { validGuideCount } from './guideSamples'
 import { validSeedExtensions } from './seedExtensionSchema'
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -154,6 +155,22 @@ export function parseSeedBundle(value: unknown): SeedBundle | null {
           validBoundEvidence(r[4])
       )
     )
+  )
+    return null
+  if (
+    value.guideSamples !== undefined &&
+    (!record(value.guideSamples) ||
+      !Object.values(value.guideSamples).every(
+        (entry) =>
+          record(entry) &&
+          Array.isArray(entry.items) &&
+          entry.items.every(validGuideCount) &&
+          Array.isArray(entry.spells) &&
+          entry.spells.every(validGuideCount) &&
+          [entry.sparseAugments, entry.sparseHighAugments].every(
+            (rows) => rows === undefined || (Array.isArray(rows) && rows.every(validGuideCount))
+          )
+      ))
   )
     return null
   if (!validSeedExtensions(value)) return null

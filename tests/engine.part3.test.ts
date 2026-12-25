@@ -151,6 +151,8 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     expect(slots4[3].slotIndex).toBe(3)
     expect(slots4[3].totalSlots).toBe(4)
 
+    const pickedIds = ['1001', '1007', '1037', '1060', '1068']
+    expect(pickedIds.filter((id) => ocr4.matchedIds.includes(id))).toEqual([])
     const advice4 = computeLocalTacticalAdvice(
       realBundle,
       {
@@ -166,7 +168,7 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
         isDead: true,
         isAugmentMilestone: true,
         currentItemIds: ['6653'],
-        pickedAugmentIds: ['1045', '1007', '1037', '1060', '1068'], // 5 already picked!
+        pickedAugmentIds: pickedIds,
         candidateAugmentIds: ocr4.matchedIds,
         cardSlots: slots4,
         lastUpdatedAt: Date.now()

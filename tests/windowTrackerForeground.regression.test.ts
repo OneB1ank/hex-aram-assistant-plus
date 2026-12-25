@@ -73,6 +73,15 @@ it('discovers only real League client processes without an RCLIENT window', () =
   ])
 })
 describe('Win32 transient foreground tolerance', () => {
+  it('skips client enumeration only while the preferred game is in front', () => {
+    api.FindWindowExW.mockClear()
+    api.GetForegroundWindow.mockReturnValue(11n)
+    expect(getActiveLeagueWindow()).toMatchObject({ kind: 'game', isForeground: true })
+    expect(api.FindWindowExW).not.toHaveBeenCalled()
+    getActiveLeagueWindow('client')
+    expect(api.FindWindowExW).toHaveBeenCalledOnce()
+  })
+
   it('enumerates past the hidden zero-size RCLIENT to the visible main window', () => {
     api.FindWindowW.mockReturnValue(0n)
     api.FindWindowExW.mockImplementation((_parent, previous) =>

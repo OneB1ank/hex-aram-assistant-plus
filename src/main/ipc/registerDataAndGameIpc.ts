@@ -4,7 +4,9 @@ import {
   skipLiveAugmentConfirmation
 } from '../game/liveAugmentActions'
 import { ipcMain, screen } from 'electron'
+import { withMayhemDescriptions } from '@shared/mayhemPatch'
 import type { AugmentOfferSlotIndex } from '@shared/types'
+import { withGuideSamples } from '../data/guideSamples'
 import { computeLocalTacticalAdvice } from '../ai/tacticalEngine'
 import { buildSubsetCardComparison } from '../ai/subsetCardCompare'
 import {
@@ -13,7 +15,7 @@ import {
   computeBenchSuggestions
 } from '../data/synergyEngine'
 import { createSimulatorScene, makeDefaultCardSlots } from '../game/mockSimulator'
-import { observeAugmentOffer, selectionToken } from '../game/augmentSelection'
+import { observeAugmentOffer, selectionToken, setRerollBudget } from '../game/augmentSelection'
 import {
   pickSimulatorAugment,
   selectBuildArchetype,
@@ -71,7 +73,7 @@ export function registerDataAndGameplayIpc(): void {
     logDiag('HUD-CHAMP', diagnostic)
   })
   ipcMain.handle('data:get-bootstrap', () => {
-    const bundle = syncService.getBundle()
+    const bundle = withMayhemDescriptions(syncService.getBundle())
     return {
       meta: bundle.meta,
       heroes: bundle.heroes,
@@ -87,7 +89,7 @@ export function registerDataAndGameplayIpc(): void {
   })
 
   ipcMain.handle('data:get-hud-bootstrap', () => {
-    const bundle = syncService.getBundle()
+    const bundle = withMayhemDescriptions(syncService.getBundle())
     return {
       ...buildSlimHudCatalogs(bundle),
       gameState: runtime.gameState,
@@ -95,11 +97,17 @@ export function registerDataAndGameplayIpc(): void {
     }
   })
 
-  ipcMain.handle('data:get-hero-guide', (_, heroId: string) =>
-    buildHeroDetailGuide(syncService.getBundle(), heroId)
+  ipcMain.handle('data:get-hero-guide', async (_, heroId: string) => {
+    const seed = syncService.getSeedBundle()
+    if (typeof heroId !== 'string' || !Object.hasOwn(seed.heroes, heroId)) return null
+    const bundle = await syncService.getHeroBundle(heroId)
+    return withGuideSamples(buildHeroDetailGuide(bundle, heroId), seed, bundle.mayhem)
+  })
+  ipcMain.handle('data:get-hero-purchases', (_, heroId: string, augmentId: string | null) =>
+    syncService.getHeroPurchases(heroId, augmentId)
   )
   ipcMain.handle('data:get-augment-reverse', (_, augmentId: string) =>
-    buildAugmentReverseDetail(syncService.getBundle(), augmentId)
+    buildAugmentReverseDetail(withMayhemDescriptions(syncService.getBundle()), augmentId)
   )
 
   ipcMain.handle(
@@ -151,8 +159,11 @@ export function registerDataAndGameplayIpc(): void {
 
   ipcMain.handle('data:sync-now', async (_, force?: boolean) => {
     const res = await syncService.checkAndSync(Boolean(force))
-    const b = syncService.getBundle()
-    healMissingIconFingerprints(b.augments, syncService.getBackgroundSyncSignal()).catch(() => {})
+    const source = syncService.getBundle()
+    healMissingIconFingerprints(source.augments, syncService.getBackgroundSyncSignal()).catch(
+      () => {}
+    )
+    const b = withMayhemDescriptions(source)
     broadcastCatalogUpdated()
     return {
       ...res,
@@ -203,9 +214,23 @@ export function registerDataAndGameplayIpc(): void {
 
   ipcMain.handle('game:set-archetype', (_, id: string | null) => selectBuildArchetype(id))
 
+  ipcMain.handle(
+    'game:reroll-budget',
+    (_, offerId: unknown, remaining: unknown, upgradeFirst?: unknown) => {
+      if (modeRestriction(runtime.gameState)) return false
+      const next = setRerollBudget(runtime.gameState, offerId, remaining, upgradeFirst)
+      if (next === runtime.gameState) return false
+      runtime.gameState = next
+      broadcastGameState()
+      return true
+    }
+  )
+
   ipcMain.handle('game:reroll-sim-slot', (_, slotIndex: AugmentOfferSlotIndex) => {
     if (
       !runtime.simulatorActive ||
+      runtime.gameState.augmentSelection?.spentSlots?.includes(slotIndex) ||
+      runtime.gameState.augmentSelection?.rerolls?.remaining === 0 ||
       !Number.isInteger(slotIndex) ||
       slotIndex < 0 ||
       slotIndex >= runtime.gameState.candidateAugmentIds.length
@@ -213,9 +238,15 @@ export function registerDataAndGameplayIpc(): void {
       return runtime.gameState
     const bundle = syncService.getBundle()
     const currentId = runtime.gameState.candidateAugmentIds[slotIndex]
-    const targetRarity = bundle.augments[currentId]?.rarity ?? 'prismatic'
+    const current = bundle.augments[currentId]?.rarity ?? 'prismatic'
+    const upgrade =
+      runtime.gameState.upgradeFirstReroll &&
+      !runtime.gameState.augmentSelection?.spentSlots?.length
+    const targetRarity = upgrade ? (current === 'silver' ? 'gold' : 'prismatic') : current
     const excluded = new Set([
       ...runtime.gameState.candidateAugmentIds,
+      ...(runtime.gameState.seenAugmentIds ?? []),
+      ...(bundle.excludedAugmentIds ?? []),
       ...runtime.gameState.pickedAugmentIds
     ])
     const pool = Object.values(bundle.augments).filter(
@@ -228,7 +259,9 @@ export function registerDataAndGameplayIpc(): void {
     runtime.gameState = observeAugmentOffer(
       runtime.gameState,
       nextCands,
-      makeDefaultCardSlots(nextCands)
+      makeDefaultCardSlots(nextCands),
+      undefined,
+      [slotIndex]
     )
     broadcastGameState()
     return runtime.gameState
@@ -264,10 +297,17 @@ export function registerDataAndGameplayIpc(): void {
     return res
   })
 
-  ipcMain.handle('game:get-tactical-advice', (event, selectedHeroId: string | null) =>
-    computeLocalTacticalAdvice(syncService.getBundle(), runtime.gameState, selectedHeroId, {
-      forHud: event.sender === runtime.hudWindow?.webContents,
-      drawerOpen: runtime.hudShoppingDrawerOpen
-    })
-  )
+  ipcMain.handle('game:get-tactical-advice', async (event, selectedHeroId: string | null) => {
+    const state = runtime.gameState
+    const forHud = event.sender === runtime.hudWindow?.webContents
+    const drawerOpen = runtime.hudShoppingDrawerOpen
+    const catalog = syncService.getBundle()
+    const selected =
+      typeof selectedHeroId === 'string' && Object.hasOwn(catalog.heroes, selectedHeroId)
+        ? selectedHeroId
+        : null
+    const hero = selected || state.myHeroId
+    const bundle = hero && !modeRestriction(state) ? await syncService.getHeroBundle(hero) : catalog
+    return computeLocalTacticalAdvice(bundle, state, selected, { forHud, drawerOpen })
+  })
 }

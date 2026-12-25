@@ -2,15 +2,18 @@ import type { GameLiveState, HeroMeta, SeedBundle, TeamSwapCallout } from '@shar
 import {
   analyzeAllyTeamGaps,
   heroMatchesTeamGap,
+  heroTeamCapability,
+  type AllyTeamGapReport,
   type AllyTeamGapKind
 } from './allyTeamGapAnalyzer'
-import { playerCombatProfile } from './teamCompAnalyzer'
+
+import { compareLineups, UPGRADE_GAP } from './lineup'
 
 type Roster = Pick<GameLiveState, 'allyHeroIds' | 'benchHeroIds'> &
-  Partial<Pick<GameLiveState, 'allyPlayers'>>
+  Partial<Pick<GameLiveState, 'allyPlayers' | 'waitingBenchHeroIds'>>
 const MIN_GAMES = 500
-const UPGRADE_GAP = 0.035
 const qualified = (hero: HeroMeta): boolean =>
+  Number.isSafeInteger(hero.games) &&
   hero.games >= MIN_GAMES &&
   Number.isFinite(hero.smoothedWinRate) &&
   hero.smoothedWinRate >= 0 &&
@@ -20,20 +23,38 @@ const strongestFirst = (a: HeroMeta, b: HeroMeta): number =>
   b.games - a.games ||
   (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
+export function availableBench(bundle: SeedBundle, state: Roster) {
+  const excluded = new Set([...state.allyHeroIds, ...(state.waitingBenchHeroIds ?? [])])
+  return [...new Set(state.benchHeroIds)]
+    .filter((id) => !excluded.has(id))
+    .map((id) => bundle.heroes[id])
+    .filter((hero): hero is HeroMeta => Boolean(hero) && qualified(hero))
+    .sort(strongestFirst)
+}
+
+export function fullRoster(bundle: SeedBundle, state: Roster): boolean {
+  return (
+    state.allyHeroIds.length === 5 &&
+    new Set(state.allyHeroIds).size === 5 &&
+    state.allyHeroIds.every((id) => !!bundle.heroes[id] && qualified(bundle.heroes[id]))
+  )
+}
+
 /** Team composition and catalog statistics only; this does not predict the result of a swap. */
-export function adviseTeamSwap(bundle: SeedBundle, state: Roster): TeamSwapCallout | undefined {
-  if (state.allyHeroIds.length < 2 || !Object.keys(bundle.heroes).length) return undefined
+export function adviseTeamSwap(
+  bundle: SeedBundle,
+  state: Roster,
+  report: AllyTeamGapReport = analyzeAllyTeamGaps(bundle, state.allyHeroIds, {
+    allyPlayers: state.allyPlayers
+  }),
+  bench = availableBench(bundle, state),
+  lineup = fullRoster(bundle, state) ? compareLineups(bundle, report, bench) : undefined
+): TeamSwapCallout | undefined {
+  if (state.allyHeroIds.length < 2) return undefined
   const allies = state.allyHeroIds
     .map((id) => bundle.heroes[id])
     .filter((hero): hero is HeroMeta => Boolean(hero))
   if (allies.length < 2) return undefined
-  const selected = new Set(state.allyHeroIds)
-  const bench = [...new Set(state.benchHeroIds)]
-    .filter((id) => !selected.has(id))
-    .map((id) => bundle.heroes[id])
-    .filter((hero): hero is HeroMeta => Boolean(hero) && qualified(hero))
-    .sort(strongestFirst)
-  const report = analyzeAllyTeamGaps(bundle, state.allyHeroIds, { allyPlayers: state.allyPlayers })
   const call = (
     kind: TeamSwapCallout['kind'],
     candidates: HeroMeta[],
@@ -41,6 +62,25 @@ export function adviseTeamSwap(bundle: SeedBundle, state: Roster): TeamSwapCallo
     fallback: string,
     gapKind?: AllyTeamGapKind
   ): TeamSwapCallout => {
+    // A general role match must not undo the complete team's no-swap decision.
+    if (lineup && !lineup.plan && kind !== 'power-upgrade' && candidates.length) {
+      const missing =
+        kind === 'frontline'
+          ? report.needFrontline
+            ? '前排'
+            : '开团'
+          : kind === 'damage-balance'
+            ? report.needAd
+              ? '物理伤害'
+              : '法术伤害'
+            : '远程清线'
+      return {
+        kind,
+        headline: `缺${missing}，暂无兼顾分工和英雄强度的换法`,
+        candidateHeroIds: [],
+        ...(gapKind === 'waveclear-range' ? { gapKind } : {})
+      }
+    }
     const picks = candidates.slice(0, 2)
     return {
       kind,
@@ -93,22 +133,36 @@ export function adviseTeamSwap(bundle: SeedBundle, state: Roster): TeamSwapCallo
     adCount > 0 &&
     apCount > 0
   ) {
-    const weakest = Math.min(...allies.map((hero) => hero.smoothedWinRate))
-    const upgrades = bench
-      .filter((hero) => hero.smoothedWinRate - weakest >= UPGRADE_GAP - 1e-10)
-      .filter((hero) =>
-        allies.some((old) => {
-          if (hero.smoothedWinRate - old.smoothedWinRate < UPGRADE_GAP - 1e-10) return false
-          const remaining = allies.filter((ally) => ally !== old).concat(hero)
-          const comp = remaining.map((ally) => playerCombatProfile(bundle, ally))
-          return (
-            comp.some((profile) => profile.style === 'TANK') &&
-            remaining.some((ally) => heroMatchesTeamGap(bundle, ally, 'engage')) &&
-            comp.some((profile) => profile.style === 'AD') &&
-            comp.some((profile) => profile.style === 'AP')
-          )
-        })
-      )
+    // Check the lineup *after* each possible swap. Reuse the same capability
+    // definitions as the gap report, including the last ranged wave clearer.
+    const profiles = report.capabilities
+    const tanks = profiles.filter((p) => p.isTank).length
+    const engage = profiles.filter((p) => p.isEngageFrontline).length
+    const range = profiles.filter((p) => p.isWaveclearOrRange).length
+    const protect = profiles.filter((p) => p.canProtect).length
+    const sustained = profiles.filter((p) => p.isSustained).length
+    const rangedCarry = profiles.filter((p) => p.isWaveclearOrRange && p.isSustained).length
+    const upgrades = bench.filter((hero) => {
+      const next = heroTeamCapability(bundle, hero)
+      return allies.some((old, index) => {
+        if (hero.smoothedWinRate - old.smoothedWinRate < UPGRADE_GAP - 1e-10) return false
+        const prev = profiles[index]
+        return (
+          (next.isTank || tanks > Number(prev.isTank)) &&
+          (next.isEngageFrontline || engage > Number(prev.isEngageFrontline)) &&
+          (next.isAd || adCount > Number(prev.isAd)) &&
+          (!(prev.isWaveclearOrRange && prev.isSustained) ||
+            rangedCarry > 1 ||
+            (next.isWaveclearOrRange && next.isSustained)) &&
+          (!prev.canProtect || next.canProtect || protect > 1) &&
+          (!prev.isSustained || next.isSustained || sustained > 1) &&
+          (next.isAp || apCount > Number(prev.isAp)) &&
+          (profiles.length < 4 ||
+            next.isWaveclearOrRange ||
+            range > Number(prev.isWaveclearOrRange))
+        )
+      })
+    })
     if (upgrades.length)
       return call(
         'power-upgrade',

@@ -102,10 +102,10 @@ describe('Phase 5 stat anvil rules', () => {
   })
 
   it('raises tenacity with three observed hard-CC profiles, but not two', () => {
-    const hardCcIds = Object.keys(bundle.heroes)
-      .filter((id) => bundle.heroCombatProfiles?.[id]?.hasHardCc)
-      .slice(0, 3)
-    expect(hardCcIds).toHaveLength(3)
+    const hardCcIds = ['1', '25', '99']
+    expect(
+      scenario('AP', { enemyHeroIds: ['54', '62', '157', '90', '72'] }).focus.primary
+    ).not.toContain('韧性')
     const three = scenario('AP', { enemyHeroIds: hardCcIds }).focus
     const two = scenario('AP', { enemyHeroIds: hardCcIds.slice(0, 2) }).focus
     expect(three.primary).toContain('韧性')

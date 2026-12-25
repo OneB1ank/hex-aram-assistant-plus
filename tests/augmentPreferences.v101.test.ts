@@ -115,9 +115,20 @@ describe('v1.0.1 augment preference and honest ranking', () => {
     bundle.heroAugmentCombos = {}
     const byName = (name: string) =>
       Object.values(bundle.augments).find((row) => row.name === name)!.id
-    const combo = byName('珠光护手'),
-      partner = byName('关键暴击'),
-      plain = '1048'
+    // Isolate the pair rule from patch-specific stage and high-band records.
+    const combo = '9997'
+    const plain = '9998'
+    const partner = byName('关键暴击')
+    expect(bundle.augments[combo]).toBeUndefined()
+    expect(bundle.augments[plain]).toBeUndefined()
+    bundle.augments[combo] = { ...bundle.augments[byName('珠光护手')], id: combo }
+    bundle.augments[plain] = {
+      ...bundle.augments[combo],
+      id: plain,
+      name: '测试卡',
+      desc: '',
+      tags: []
+    }
     bundle.heroAugments['12'] = [
       [combo, 10000, 5000, 0],
       [plain, 10000, 5200, 0]
@@ -127,6 +138,9 @@ describe('v1.0.1 augment preference and honest ranking', () => {
       pickedAugmentIds: [partner],
       candidateAugmentIds: [combo, plain]
     })
+    const alone = computeLocalTacticalAdvice(bundle, { ...state, pickedAugmentIds: [] }, '12')
+    expect(alone.situationalCandidates.find((row) => row.isRecommendedPick)?.augmentId).toBe(plain)
+    expect(alone.situationalCandidates[0].adjustmentBuckets?.combo).toBe(0)
     const result = computeLocalTacticalAdvice(bundle, state, '12')
     expect(result.situationalCandidates.find((row) => row.isRecommendedPick)?.augmentId).toBe(combo)
     expect(result.situationalCandidates[0].adjustmentBuckets?.combo).toBe(2.8)

@@ -226,10 +226,7 @@ async function run(): Promise<void> {
     }
   )
   await check('CN stats privacy UI defaults, opt-out and preview through real IPC', async () => {
-    await evaluate(
-      main,
-      "Array.from(document.querySelectorAll('[role=tab]')).find(el=>el.textContent.includes('助手设置')).click()"
-    )
+    await evaluate(main, "document.querySelector('[role=tab][aria-label=助手设置]').click()")
     await waitFor(main, "document.body.innerText.includes('助手设置中心')")
     const selector = "[role=switch][aria-label='匿名贡献我的海斗对局统计']"
     await evaluate(

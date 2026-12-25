@@ -2,21 +2,6 @@ import type { BenchSuggestion, HeroMeta, SeedBundle, UserPreferences } from '@sh
 import { defaultBuildStyle, ROUTE_LABELS } from '../ai/buildProfiles'
 import { analyzeAllyTeamGaps, evaluateBenchHeroGapFit } from '../ai/allyTeamGapAnalyzer'
 
-const MAYHEM_DIVIDEND_HERO_IDS = new Set([
-  '10', // Kayle
-  '157', // Yasuo
-  '4', // TwistedFate
-  '114', // Fiora
-  '200', // Belveth
-  '5', // XinZhao
-  '223', // TahmKench
-  '887', // Gwen
-  '526', // Rell
-  '67', // Vayne
-  '24', // Jax
-  '11' // MasterYi
-])
-
 export function computeBenchSuggestions(
   bundle: SeedBundle,
   myHeroId: string | null,
@@ -43,34 +28,46 @@ export function computeBenchSuggestions(
     .filter((h): h is HeroMeta => Boolean(h))
 
   const teamReport = analyzeAllyTeamGaps(bundle, allyHeroIds)
+  const selfIsTank = teamReport.capabilities.some((p) => p.heroId === myHeroId && p.isTank)
+  const otherHasTank = teamReport.capabilities.filter((p) => p.isTank).length > Number(selfIsTank)
+  // Before a champion is locked the same scorer also ranks the player's own offer.
+  const seen = new Set(myHeroId ? allyHeroIds : [])
 
   return benchHeroIds
     .map((id, benchIndex) => {
       const h = bundle.heroes[id]
-      if (!h) return null
+      if (!h || id === myHeroId || seen.has(id)) return null
+      seen.add(id)
       const delta = h.smoothedWinRate - myWr
       const isFavorite = favSet.has(id)
-      const isMayhemBonusHero =
-        MAYHEM_DIVIDEND_HERO_IDS.has(id) || (h.tier === 'T0' && h.smoothedWinRate >= 0.545)
+      const isMayhemBonusHero = h.games >= 3000 && h.tier === 'T0' && h.smoothedWinRate >= 0.545
 
       const reasons: string[] = []
       let shortTag = `${h.tier}`
       if (isFavorite) {
         reasons.push('★ 本命收藏')
-        shortTag = '★ 本命必拿'
+        shortTag = '★ 本命'
       }
       if (isMayhemBonusHero) {
-        reasons.push('海斗版本红利')
-        if (!isFavorite) shortTag = '👑 海斗战神'
+        reasons.push('本版本 T0')
+        if (!isFavorite) shortTag = 'T0 强势'
       } else if (h.tier === 'T0' || h.tier === 'T1') {
         reasons.push(`版本 ${h.tier}`)
         if (!isFavorite) shortTag = `${h.tier} 强势`
       }
 
-      const gapFit = evaluateBenchHeroGapFit(bundle, h, teamReport, otherAllies, myHero)
+      const gapFit = evaluateBenchHeroGapFit(
+        bundle,
+        h,
+        teamReport,
+        otherAllies,
+        myHero,
+        otherHasTank,
+        selfIsTank
+      )
       reasons.push(...gapFit.reasons)
       const compBonus = gapFit.compBonus
-      if (!isFavorite && !isMayhemBonusHero && gapFit.matchedGap) {
+      if (!isFavorite && gapFit.matchedGap) {
         shortTag =
           gapFit.matchedGap === 'frontline'
             ? '补前排'

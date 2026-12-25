@@ -9,7 +9,10 @@ import type { GlobalMatchContext } from './matchContext'
 import { defaultBuildStyle, ROUTE_LABELS } from './buildProfiles'
 import { effectiveBuildPathStyle, isDerivedBuildPath } from './heroItemPool'
 import { itemFitsStyle } from '../data/boundItemSelection'
-import { adviseTeamSwap } from './teamSwapAdvisor'
+import { adviseTeamSwap, availableBench, fullRoster } from './teamSwapAdvisor'
+import { compareLineups } from './lineup'
+import { observationsFor } from './mayhemEvidence'
+import { mostPlayedSkill } from '@shared/mayhem'
 import { analyzeAllyTeamGaps } from './allyTeamGapAnalyzer'
 
 function orderedSkills(value: string | undefined): string | undefined {
@@ -118,13 +121,20 @@ export function buildChampSelectBrief(
   const secondaryStyleLabel = secondaryStyle ? ROUTE_LABELS[secondaryStyle] : undefined
   const modifiers = bundle.heroModeModifiers?.[hero.id]
   const modifierSourceVerified = isModeModifierSourceVerified(bundle)
-  const teamCallout =
-    state?.connectionMode === 'lcu-champ-select' ? adviseTeamSwap(bundle, state) : undefined
+  const selecting =
+    state?.connectionMode === 'lcu-champ-select' ||
+    (state?.connectionMode === 'simulator' && state.simulatorScene === 'champ-select')
+  const recordedSkills = observationsFor(bundle, hero.id)?.skills ?? []
+  const observed = mostPlayedSkill(recordedSkills)
   const gaps = analyzeAllyTeamGaps(
     bundle,
     state?.allyHeroIds ?? ctx.team.allies.map((ally) => ally.heroId),
     { allyPlayers: state?.allyPlayers }
   )
+  const bench = selecting ? availableBench(bundle, state) : []
+  const lineup =
+    selecting && fullRoster(bundle, state) ? compareLineups(bundle, gaps, bench) : undefined
+  const teamCallout = selecting ? adviseTeamSwap(bundle, state, gaps, bench, lineup) : undefined
   const warning = teamCallout
     ? undefined
     : gaps.primaryGap === 'frontline'
@@ -139,14 +149,24 @@ export function buildChampSelectBrief(
               ? '我方缺少手长清线能力'
               : (ctx.threatRadar.allyDamageWarning ?? undefined)
   return {
-    ...(state?.connectionMode === 'lcu-champ-select' ? { teamCallout } : {}),
+    ...(selecting ? { teamCallout, lineup } : {}),
     heroId: hero.id,
     heroName: hero.name,
     heroTier: hero.tier,
     primaryStyleLabel,
     secondaryStyleLabel,
-    skillOrder: orderedSkills(hero.skillOrder),
-    skillOrderNotice: hero.skillOrderSource?.includes('通用模式兜底') ? '通用模式兜底' : undefined,
+    skillOrder: observed
+      ? observed[0].split('>').join(' > ')
+      : recordedSkills.length
+        ? undefined
+        : orderedSkills(hero.skillOrder),
+    skillOrderNotice: observed
+      ? 'ARAMKit · 加点选择率 ' + (observed[3] * 100).toFixed(1) + '%'
+      : recordedSkills.length
+        ? '加点未完整收录'
+        : hero.skillOrderSource?.includes('通用模式兜底')
+          ? '通用模式兜底'
+          : undefined,
     recommendedSpells: guide?.bestSpells[0]?.label,
     chaseAugments: {
       prismatic: guide ? selectChaseAugments(bundle, guide, 'prismatic') : [],
@@ -154,9 +174,9 @@ export function buildChampSelectBrief(
       silver: guide ? selectChaseAugments(bundle, guide, 'silver') : []
     },
     compSummary: {
-      adCount: ctx.threatRadar.allyAdCount ?? ctx.allyAdCount,
-      apCount: ctx.threatRadar.allyApCount ?? ctx.allyApCount,
-      tankCount: ctx.threatRadar.allyTankCount ?? ctx.allyTankCount,
+      adCount: lineup?.counts.physical ?? ctx.threatRadar.allyAdCount ?? ctx.allyAdCount,
+      apCount: lineup?.counts.magic ?? ctx.threatRadar.allyApCount ?? ctx.allyApCount,
+      tankCount: lineup?.counts.frontline ?? ctx.threatRadar.allyTankCount ?? ctx.allyTankCount,
       warning
     },
     ...(modifiers && modifierSourceVerified

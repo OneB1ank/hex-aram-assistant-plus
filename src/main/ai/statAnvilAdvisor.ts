@@ -82,10 +82,8 @@ export function adviseStatAnvil(ctx: GlobalMatchContext, inputs: StatAnvilInputs
     boost('护甲穿透', 65, '敌方多人堆护甲')
   if (ctx.enemyMrStackers >= 2 && ['AP', 'AD_ONHIT'].includes(ctx.effectiveStyle))
     boost('法术穿透', 65, '敌方多人堆魔抗')
-  const hardCc = inputs.bundle
-    ? ctx.enemies.filter((hero) => inputs.bundle?.heroCombatProfiles?.[hero.id]?.hasHardCc).length
-    : (radar.enemyCcThreat ?? 0)
-  if (hardCc >= 3) boost('韧性', 95, '敌方至少三名英雄有硬控，韧性仅缓解可减免控制')
+  if (ctx.team.control.reducible.length >= 3)
+    boost('韧性', 95, '敌方至少三名英雄有可减免控制，韧性可缩短持续时间')
   if (ctx.enemyPokeThreat >= 2) {
     boost('移动速度', 40, '敌方强消耗，便于躲技能与拉扯')
     boost('全能吸血', 40, '敌方强消耗，补充伤害续航')

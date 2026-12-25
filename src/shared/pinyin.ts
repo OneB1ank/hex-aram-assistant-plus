@@ -88,12 +88,25 @@ export function matchAugmentsFromOcrText(
   options?: AugmentOcrMatchOptions
 ): { matchedIds: string[]; confidence: number } {
   const singleSlotRecovery = options?.singleSlotRecovery === true
-  const catalog = Object.values(augments).map((aug) => ({
-    id: aug.id,
-    name: aug.name,
-    exact: normalizeExactAugmentTitle(aug.name),
-    norm: normalizeChineseText(aug.name),
-    py: aug.pinyinFull
+  const rawCatalog = Object.values(augments).map((aug) => {
+    const colonIdx = Math.max(aug.name.indexOf('：'), aug.name.indexOf(':'))
+    const colonSuffix = colonIdx >= 0 ? normalizeChineseText(aug.name.slice(colonIdx + 1)) : ''
+    return {
+      id: aug.id,
+      name: aug.name,
+      exact: normalizeExactAugmentTitle(aug.name),
+      norm: normalizeChineseText(aug.name),
+      py: aug.pinyinFull,
+      colonSuffix
+    }
+  })
+  const catalog = rawCatalog.map((item) => ({
+    ...item,
+    uniqueColonSuffix:
+      item.colonSuffix.length >= 3 &&
+      rawCatalog.every((other) => other.id === item.id || !other.norm.includes(item.colonSuffix))
+        ? item.colonSuffix
+        : ''
   }))
 
   const candidateScores = new Map<string, number>()
@@ -153,6 +166,15 @@ export function matchAugmentsFromOcrText(
           score = 0.94
         } else if (item.norm.includes(line) && line.length >= 3) {
           score = 0.86
+        } else if (
+          item.uniqueColonSuffix &&
+          ((line.endsWith(item.uniqueColonSuffix) &&
+            line.length >= item.uniqueColonSuffix.length + 1 &&
+            line.length <= item.norm.length + 2) ||
+            (singleSlotRecovery && line.includes(item.uniqueColonSuffix)))
+        ) {
+          // Rescue colon-prefixed augments when OCR garbles the 2-char prefix (e.g. "江西．风暴狂涌" -> "升级：风暴狂涌").
+          score = 0.88
         } else if (item.norm.length >= 3) {
           // Sliding window over longer OCR line (skip fuzzy matching for 2-char names to avoid combat text false positives)
           const winLen = item.norm.length
@@ -179,7 +201,17 @@ export function matchAugmentsFromOcrText(
                 pySim = 1 - pyDist / Math.max(wPy.length, item.py.length)
               }
             }
-            const combined = editSim * 0.55 + biSim * 0.3 + pySim * 0.15
+            let combined = editSim * 0.55 + biSim * 0.3 + pySim * 0.15
+            // Rescue 4+ char exact-length titles with a single visual OCR lookalike substitution
+            // (e.g. "神圣千预" -> "神圣干预", where 3/4 exact chars match but middle bigram drops to 0.714).
+            if (
+              line.length === item.norm.length &&
+              item.norm.length >= 4 &&
+              dist === 1 &&
+              combined >= 0.65
+            ) {
+              combined = Math.max(combined, 0.74)
+            }
             if (combined > score) score = combined
           }
         }

@@ -1,5 +1,6 @@
 import type { AugmentMeta, GameLiveState, SeedBundle } from '@shared/types'
-import { evaluateSpecialConflicts, findGoldenAugmentCombo } from './augmentCombos'
+import { augmentEffect } from './augmentItemRules'
+import { evaluateSpecialConflicts } from './augmentCombos'
 import type { GlobalMatchContext } from './matchContext'
 import { evaluateAugmentFunSignal } from './augmentFunSignals'
 import { itemToAugmentSynergy } from './itemToAugmentSynergy'
@@ -9,11 +10,59 @@ import {
   isUltimateDependentItem,
   itemConstraint
 } from './itemConstraints'
-import { smoothWinRate } from '../data/synergyEngine'
-import { cnRate } from '../data/cnPriorCalibration'
+import { evaluatePairs } from './augmentPairEvidence'
 import { currentAugmentStage } from './scoringBaseline'
 import { classifyCardTraits, type ScoreBucket, type ScoreFactor } from './augmentTraits'
 const clamp = (n: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, n))
+
+export function prepareScoreContext(
+  bundle: SeedBundle,
+  state: GameLiveState,
+  ctx: GlobalMatchContext
+) {
+  const stage = currentAugmentStage(state)
+  const hasHardCc = ctx.myHero ? bundle.heroCombatProfiles?.[ctx.myHero.id]?.hasHardCc : undefined
+  const itemNames = (ids: readonly string[]): string[] => [
+    ...new Set(
+      ids.map((id) => bundle.items[id]?.name).filter((name): name is string => Boolean(name))
+    )
+  ]
+  const ownedUltimateItemNames = itemNames(
+    state.currentItemIds.filter((id) => isUltimateDependentItem(bundle, id))
+  )
+  const ownedRangedOnlyItemNames = itemNames(
+    state.currentItemIds.filter((id) => itemConstraint(bundle, id).rangeReq === 'ranged')
+  )
+  const completed = completedItemIds(bundle, state.currentItemIds)
+  const invested = completed.length > 0
+  const isCarryFighter =
+    ctx.myHero?.roles.includes('fighter') === true &&
+    !ctx.myHero.roles.includes('tank') &&
+    (ctx.myHero.roles.includes('assassin') ||
+      ctx.myHero.roles.includes('mage') ||
+      ctx.effectiveStyle === 'AD_CRIT' ||
+      ctx.effectiveStyle === 'AP')
+  const ownFrontline =
+    (invested && ctx.effectiveStyle === 'TANK') ||
+    ctx.myHero?.roles.includes('tank') === true ||
+    (ctx.myHero?.roles.includes('fighter') === true && !isCarryFighter)
+  const ownProtector =
+    (invested && (ctx.effectiveStyle === 'TANK' || ctx.effectiveStyle === 'SUPPORT')) ||
+    ctx.myHero?.roles.includes('support') === true ||
+    ctx.myHero?.roles.includes('tank') === true
+  const mixedDamageHero =
+    ctx.myHero?.damageType === 'MIXED' || (invested && ctx.effectiveStyle === 'AD_ONHIT')
+  return {
+    stage,
+    hasHardCc,
+    ownedUltimateItemNames,
+    ownedRangedOnlyItemNames,
+    completed,
+    ownFrontline,
+    ownProtector,
+    mixedDamageHero
+  }
+}
 
 export function scoreFactors(
   bundle: SeedBundle,
@@ -22,11 +71,12 @@ export function scoreFactors(
   meta: AugmentMeta,
   baseline: number,
   hasStage: boolean,
-  highBandSignal?: { highGames: number; highDelta: number; allDelta: number }
+  highBandSignal?: { highGames: number; highDelta: number; allDelta: number },
+  context = prepareScoreContext(bundle, state, ctx)
 ) {
-  const tags = [
-    ...new Set([...meta.tags, ...(bundle.augmentEffects?.[meta.id]?.synergyTags ?? [])])
-  ]
+  const effect = augmentEffect(bundle, meta.id)
+  const extra = bundle.augmentEffects?.[meta.id]?.synergyTags
+  const tags = extra?.length ? [...meta.tags, ...extra] : meta.tags
   const traits = classifyCardTraits(meta, tags)
   const factors: ScoreFactor[] = []
   const add = (
@@ -38,7 +88,16 @@ export function scoreFactors(
   ): void => {
     factors.push({ bucket, deltaPoints, reason, tag, priority })
   }
-  const stage = currentAugmentStage(state)
+  const {
+    stage,
+    hasHardCc,
+    ownedUltimateItemNames,
+    ownedRangedOnlyItemNames,
+    completed,
+    ownFrontline,
+    ownProtector,
+    mixedDamageHero
+  } = context
   if (hasStage && bundle.componentSources?.[`cn-stage:${ctx.myHero?.id}:${stage}:${meta.id}`]) {
     add('timing', 0, `第 ${stage} 轮国服实测胜率`, '国服分轮观测', 70)
   }
@@ -56,19 +115,7 @@ export function scoreFactors(
       69
     )
   }
-  const hasHardCc = ctx.myHero ? bundle.heroCombatProfiles?.[ctx.myHero.id]?.hasHardCc : undefined
-  const itemNames = (ids: readonly string[]): string[] => [
-    ...new Set(
-      ids.map((id) => bundle.items[id]?.name).filter((name): name is string => Boolean(name))
-    )
-  ]
-  const ownedUltimateItemNames = itemNames(
-    state.currentItemIds.filter((id) => isUltimateDependentItem(bundle, id))
-  )
-  const ownedRangedOnlyItemNames = itemNames(
-    state.currentItemIds.filter((id) => itemConstraint(bundle, id).rangeReq === 'ranged')
-  )
-  const requiredExclusiveConflict = findAugmentRequiredItemConflict(bundle, state, meta.id)
+  const requiredExclusiveConflict = findAugmentRequiredItemConflict(bundle, state, meta.id, effect)
   const conflict =
     ctx.myHero &&
     evaluateSpecialConflicts(
@@ -79,63 +126,28 @@ export function scoreFactors(
       hasHardCc,
       ownedUltimateItemNames,
       {
+        dataset: bundle.meta,
         ownedRangedOnlyItemNames,
         requiredExclusiveConflict
       }
     )
   if (conflict) add('conflict', conflict.penaltyPoints, conflict.reason, conflict.tag, 100)
-  let comboName: string | undefined
-  let comboPartnerName: string | undefined
-  if (!conflict?.hardConflict) {
-    const observed = (bundle.heroAugmentCombos?.[ctx.myHero?.id ?? ''] ?? [])
-      .filter(
-        (row) =>
-          row.games >= 100 &&
-          row.augmentIds.length === 2 &&
-          row.augmentIds.includes(meta.id) &&
-          row.augmentIds.every((id) => id === meta.id || state.pickedAugmentIds.includes(id))
-      )
-      .sort((a, b) => b.games - a.games)[0]
-    if (observed) {
-      const prior = ctx.myHero?.smoothedWinRate ?? baseline / 100
-      const wr = cnRate(
-        bundle,
-        `pair:${ctx.myHero?.id}:${[...observed.augmentIds].sort().join('_')}`,
-        smoothWinRate(observed.wins, observed.games, prior, 200)
-      )
-      const fused = Boolean(
-        bundle.componentSources?.[
-          `cn-pair:${ctx.myHero?.id}:${[...observed.augmentIds].sort().join('_')}`
-        ]
-      )
-      const label = fused ? '国服融合组合' : '同英雄观测组合'
-      add(
-        'combo',
-        clamp((wr - prior) * 45, -2, 2.8),
-        `${label}（${observed.games}${fused ? '加权样本' : '场'} · ${(wr * 100).toFixed(1)}%胜率）；相关关系不代表选择收益`,
-        '组合观测参考',
-        88
-      )
-      comboName = '已观测组合'
-      comboPartnerName =
-        bundle.augments[
-          observed.augmentIds.find((id) => id !== meta.id && state.pickedAugmentIds.includes(id)) ??
-            ''
-        ]?.name
-    } else {
-      const golden = findGoldenAugmentCombo(ctx.pickedMetas, meta)
-      if (golden) {
-        add('combo', golden.bonusPoints, golden.reason, '⚡ 黄金连招', 92)
-        comboName = golden.comboName
-        comboPartnerName = golden.partnerName
-      }
-    }
-  }
+  const pair = conflict?.hardConflict
+    ? undefined
+    : evaluatePairs(bundle, ctx, meta, ctx.myHero?.smoothedWinRate ?? baseline / 100)
+  if (pair)
+    add(
+      'combo',
+      pair.points,
+      pair.reason,
+      pair.observed ? (pair.points < 0 ? '组合观测偏低' : '组合观测参考') : '⚡ 黄金连招',
+      92
+    )
   const ownedSynergy = conflict?.hardConflict
     ? undefined
-    : itemToAugmentSynergy(bundle, state, meta)
+    : itemToAugmentSynergy(bundle, state, meta, completed)
   if (ownedSynergy) add('route', ownedSynergy.score, ownedSynergy.reason, ownedSynergy.label, 89)
-  const fun = evaluateAugmentFunSignal(bundle, state, ctx, meta)
+  const fun = evaluateAugmentFunSignal(bundle, state, ctx, meta, pair ?? null, effect)
   if (ctx.builtTankCount >= 2 && traits.isFragilePenalty) {
     add('route', -1.2, '减生命机制背离已有坦克投入', '与肉装背离', 65)
   }
@@ -196,22 +208,6 @@ export function scoreFactors(
   }
   if (ctx.enemyPokeThreat >= 2 && traits.isSustainAntiPoke)
     add('team', 1, `敌 ${ctx.enemyPokeThreat} 名消耗英雄，续航有助拉扯`, '抵抗消耗', 54)
-  const invested = completedItemIds(bundle, state.currentItemIds).length > 0
-  const isCarryFighter =
-    ctx.myHero?.roles.includes('fighter') === true &&
-    !ctx.myHero.roles.includes('tank') &&
-    (ctx.myHero.roles.includes('assassin') ||
-      ctx.myHero.roles.includes('mage') ||
-      ctx.effectiveStyle === 'AD_CRIT' ||
-      ctx.effectiveStyle === 'AP')
-  const ownFrontline =
-    (invested && ctx.effectiveStyle === 'TANK') ||
-    ctx.myHero?.roles.includes('tank') === true ||
-    (ctx.myHero?.roles.includes('fighter') === true && !isCarryFighter)
-  const ownProtector =
-    (invested && (ctx.effectiveStyle === 'TANK' || ctx.effectiveStyle === 'SUPPORT')) ||
-    ctx.myHero?.roles.includes('support') === true ||
-    ctx.myHero?.roles.includes('tank') === true
   const hasProtectionOrCc =
     traits.isAntiDive ||
     /禁锢|定身|击飞|晕眩|眩晕|压制|恐惧|嘲讽|魅惑|stun|root|knock.?up|suppress/i.test(traits.text)
@@ -242,8 +238,6 @@ export function scoreFactors(
   ) {
     add('team', 1, '我方偏法伤，物理穿透或特效可补充伤害结构', '🤝 破魔抗/混伤补位', 62)
   }
-  const mixedDamageHero =
-    ctx.myHero?.damageType === 'MIXED' || (invested && ctx.effectiveStyle === 'AD_ONHIT')
   if (ctx.allyAdCount >= 3 && mixedDamageHero && (tags.includes('burn') || traits.isApFriendly)) {
     add('team', 1, '我方偏物理，混伤英雄补充法术伤害可避免叠甲', '🤝 补法伤防叠甲', 61)
   }
@@ -269,8 +263,15 @@ export function scoreFactors(
       }
   return {
     hasConflict: Boolean(conflict?.hardConflict),
-    comboName,
-    comboPartnerName,
+    comboName: pair?.comboName,
+    comboSample: pair?.sample,
+    comboBasis:
+      pair?.comboName && !pair.sample
+        ? pair.observed
+          ? ('estimated' as const)
+          : ('mechanism' as const)
+        : undefined,
+    comboPartnerName: pair?.partnerNames,
     funSignal: conflict?.hardConflict
       ? undefined
       : ownedSynergy

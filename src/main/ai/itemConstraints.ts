@@ -70,6 +70,27 @@ export function isUltimateDependentItem(bundle: SeedBundle, id: string): boolean
   return ULTIMATE_DEPENDENT_ITEM_RE.test(`${item.brief ?? ''} ${item.fullDesc ?? ''}`)
 }
 
+// Index patch rules once. Live overrides are still read on every request.
+const groupsByItem = new Map<string, string[]>()
+for (const [group, ids] of Object.entries(ITEM_EXCLUSIVE_GROUPS)) {
+  for (const id of ids) {
+    const groups = groupsByItem.get(id) ?? []
+    groups.push(group)
+    groupsByItem.set(id, groups)
+  }
+}
+
+const questOnly = (id: string) => id === '994403' || id === '223069'
+const RANGED_ONLY = '3085'
+const none: readonly string[] = []
+function exclusiveGroups(id: string, stored: ItemConstraint | undefined): readonly string[] {
+  const fixed = groupsByItem.get(id)
+  const live = stored?.exclusiveGroups
+  if (!live?.length) return fixed ?? none
+  if (!fixed?.length) return live
+  return [...live, ...fixed]
+}
+
 export function itemConstraint(bundle: SeedBundle, id: string): ItemConstraint {
   const item = bundle.items[id]
   const stored = bundle.itemConstraints?.[id]
@@ -80,22 +101,13 @@ export function itemConstraint(bundle: SeedBundle, id: string): ItemConstraint {
     hasOnHit: item?.types.includes('OnHit'),
     ...stored,
     // Cached v0.8.0 constraints must not bypass newly completed deterministic rules.
-    ...(['994403', '223069'].includes(id)
-      ? { purchasable: false, acquisition: 'quest' as const }
-      : {}),
+    ...(questOnly(id) ? { purchasable: false, acquisition: 'quest' as const } : {}),
     evolvesInto:
       stored?.evolvesInto || ITEM_EVOLUTIONS[id]
         ? [...new Set([...(stored?.evolvesInto ?? []), ...(ITEM_EVOLUTIONS[id] ?? [])])]
         : undefined,
-    exclusiveGroups: [
-      ...new Set([
-        ...(stored?.exclusiveGroups ?? []),
-        ...Object.entries(ITEM_EXCLUSIVE_GROUPS)
-          .filter(([, ids]) => ids.includes(id))
-          .map(([key]) => key)
-      ])
-    ],
-    ...(id === '3085' ? { rangeReq: 'ranged' as const } : {})
+    exclusiveGroups: [...new Set(exclusiveGroups(id, stored))],
+    ...(id === RANGED_ONLY ? { rangeReq: 'ranged' as const } : {})
   }
 }
 /** Recognize upgrades transitively; components in an ordinary recipe do not imply ownership. */
@@ -103,13 +115,20 @@ export function ownsItemOrEvolution(
   bundle: SeedBundle,
   owned: readonly string[],
   id: string,
-  visited = new Set<string>()
+  visited?: Set<string>
 ): boolean {
   if (owned.includes(id)) return true
+  if (
+    !owned.length ||
+    (!bundle.itemConstraints?.[id]?.evolvesInto?.length && !ITEM_EVOLUTIONS[id]?.length)
+  )
+    return false
+  visited ??= new Set<string>()
   if (visited.has(id)) return false
   visited.add(id)
-  return (itemConstraint(bundle, id).evolvesInto ?? []).some((next) =>
-    ownsItemOrEvolution(bundle, owned, next, visited)
+  const follows = (next: string) => ownsItemOrEvolution(bundle, owned, next, visited)
+  return Boolean(
+    bundle.itemConstraints?.[id]?.evolvesInto?.some(follows) || ITEM_EVOLUTIONS[id]?.some(follows)
   )
 }
 
@@ -121,108 +140,156 @@ export function isRecipeComponentOf(
 ): boolean {
   if (componentId === targetId) return false
   const visited = new Set<string>()
-  const evolutionBases = new Set([
-    ...Object.keys(ITEM_EVOLUTIONS),
-    ...Object.keys(bundle.itemConstraints ?? {})
-  ])
+  // Only inspect actual upgrade edges. Computing every item's full rule
+  // (including exclusive groups) for every ingredient dominated this walk.
+  const bases = new Map<string, string[]>()
+  const addEdges = (base: string, upgrades?: readonly string[]) => {
+    for (const upgrade of upgrades ?? []) {
+      const parents = bases.get(upgrade) ?? []
+      parents.push(base)
+      bases.set(upgrade, parents)
+    }
+  }
+  for (const [base, upgrades] of Object.entries(ITEM_EVOLUTIONS)) addEdges(base, upgrades)
+  for (const base in bundle.itemConstraints) {
+    const upgrades = bundle.itemConstraints[base].evolvesInto
+    if (upgrades?.length) addEdges(base, upgrades)
+  }
   const visit = (id: string): boolean => {
     if (visited.has(id)) return false
     visited.add(id)
     const components = bundle.itemRecipes?.[id]?.from ?? []
     if (components.includes(componentId) || components.some(visit)) return true
-    for (const baseId of evolutionBases) {
-      if (
-        itemConstraint(bundle, baseId).evolvesInto?.includes(id) &&
-        (baseId === componentId || visit(baseId))
-      )
-        return true
+    for (const baseId of bases.get(id) ?? []) {
+      if (baseId === componentId || visit(baseId)) return true
     }
     return false
   }
   return visit(targetId)
 }
 
-export function canRecommendItem(
+export type ItemEligibility = (id: string, planned?: readonly string[]) => boolean
+
+/**
+ * One inventory snapshot per call. The shop, observed routes and later slots
+ * share the checks. Only conflicts with the growing plan need to be rechecked.
+ */
+export function createItemEligibility(
   bundle: SeedBundle,
-  state: ItemRecommendationState,
-  id: string,
-  planned: readonly string[] = []
-): boolean {
-  if (!bundle.items[id]) return false
-  if (isBackToBasicsPicked(bundle, state.pickedAugmentIds) && isUltimateDependentItem(bundle, id))
-    return false
-  if (
-    isBootQuestAugmentPicked(bundle, state.pickedAugmentIds) &&
-    bundle.items[id].types.includes('Boots')
-  )
-    return false
-  // Drowned Gift strips bonus HP into lethality; Warmog passive cannot trigger and Heartsteel loses its HP engine.
-  if (isDrownedGiftPicked(bundle, state.pickedAugmentIds) && DROWNED_GIFT_BLOCKED_ITEM_IDS.has(id))
-    return false
-  if (state.currentItemIds.some((ownedId) => QUEST_CONSUMED_BASES[ownedId]?.includes(id)))
-    return false
-  const rule = itemConstraint(bundle, id)
-  if (
-    state.myHeroId &&
-    MANALESS_HERO_IDS.has(state.myHeroId) &&
-    (bundle.items[id].types.includes('Mana') ||
-      [
-        '3003',
-        '3040',
-        '3004',
-        '3042',
-        '6657',
-        '3110',
-        '3119',
-        '3121',
-        '2526',
-        '2530',
-        '2503',
-        '6655'
-      ].includes(id))
-  )
-    return false
-  if (!rule.purchasable || (rule.acquisition && rule.acquisition !== 'shop')) return false
+  state: ItemRecommendationState
+): ItemEligibility {
+  const backToBasics = isBackToBasicsPicked(bundle, state.pickedAugmentIds)
+  const bootQuest = isBootQuestAugmentPicked(bundle, state.pickedAugmentIds)
+  const drownedGift = isDrownedGiftPicked(bundle, state.pickedAugmentIds)
   const effects = state.pickedAugmentIds.map((aid) => augmentEffect(bundle, aid))
-  if (effects.some((effect) => effect.laterFreeItems?.includes(id))) return false
   const range = effects.some((e) => e.rangeChange === 'melee')
     ? 125
     : (state.liveStats?.stats.attackRange ??
       (state.myHeroId ? bundle.heroCombatProfiles?.[state.myHeroId]?.attackRange : undefined))
-  if (rule.rangeReq && (range === undefined || (rule.rangeReq === 'ranged') !== range >= 300))
-    return false
-  const allowed = new Set(
-    effects
-      .filter(
-        (effect) =>
-          !(
-            effect.combinesInto &&
-            ownsItemOrEvolution(bundle, state.currentItemIds, effect.combinesInto)
-          )
-      )
-      .flatMap((effect) => effect.allowsExclusiveGroups ?? [])
-  )
-  const conflicts = (other: string) =>
-    other !== id &&
-    rule.exclusiveGroups?.some(
+  const allowed = new Set<string>()
+  for (const effect of effects) {
+    if (!effect.allowsExclusiveGroups?.length) continue
+    if (
+      effect.combinesInto &&
+      ownsItemOrEvolution(bundle, state.currentItemIds, effect.combinesInto)
+    )
+      continue
+    for (const group of effect.allowsExclusiveGroups) allowed.add(group)
+  }
+
+  const conflicts = (other: string, groups: readonly string[]) =>
+    groups.some(
       (group) =>
-        !allowed.has(group) && itemConstraint(bundle, other).exclusiveGroups?.includes(group)
+        groupsByItem.get(other)?.includes(group) ||
+        bundle.itemConstraints?.[other]?.exclusiveGroups?.includes(group)
     )
-  // Owned evolutions may be displayed as satisfied; planned items must never coexist in a unique group.
-  return (
-    !state.currentItemIds.some(
-      (other) =>
-        conflicts(other) &&
-        !ownsItemOrEvolution(bundle, [other], id) &&
-        !isRecipeComponentOf(bundle, other, id)
-    ) &&
-    !planned.some(
-      (other) =>
-        conflicts(other) ||
-        (other !== id &&
-          (ownsItemOrEvolution(bundle, [other], id) || ownsItemOrEvolution(bundle, [id], other)))
+  const available = new Map<string, readonly string[] | false>()
+  function checkInventory(id: string): readonly string[] | false {
+    const item = bundle.items[id]
+    if (
+      !item ||
+      (backToBasics && isUltimateDependentItem(bundle, id)) ||
+      (bootQuest && item.types.includes('Boots')) ||
+      (drownedGift && DROWNED_GIFT_BLOCKED_ITEM_IDS.has(id)) ||
+      state.currentItemIds.some((other) => QUEST_CONSUMED_BASES[other]?.includes(id))
     )
-  )
+      return false
+    if (
+      state.myHeroId &&
+      MANALESS_HERO_IDS.has(state.myHeroId) &&
+      (bundle.items[id].types.includes('Mana') ||
+        [
+          '3003',
+          '3040',
+          '3004',
+          '3042',
+          '6657',
+          '3110',
+          '3119',
+          '3121',
+          '2526',
+          '2530',
+          '2503',
+          '6655'
+        ].includes(id))
+    )
+      return false
+    // Only the four shop fields participate here. Avoid constructing hit/crit
+    // and upgrade metadata for every item in the shop on every offer.
+    const stored = bundle.itemConstraints?.[id]
+    if (
+      questOnly(id) ||
+      !(stored?.purchasable ?? item.totalGold > 0) ||
+      (stored?.acquisition && stored.acquisition !== 'shop')
+    )
+      return false
+    if (effects.some((effect) => effect.laterFreeItems?.includes(id))) return false
+    const requirement = id === RANGED_ONLY ? 'ranged' : stored?.rangeReq
+    if (requirement && (range === undefined || (requirement === 'ranged') !== range >= 300))
+      return false
+    const groups = exclusiveGroups(id, stored)
+    const enforced = allowed.size ? groups.filter((group) => !allowed.has(group)) : groups
+    if (
+      enforced.length &&
+      state.currentItemIds.some(
+        (other) =>
+          other !== id &&
+          conflicts(other, enforced) &&
+          !ownsItemOrEvolution(bundle, [other], id) &&
+          !isRecipeComponentOf(bundle, other, id)
+      )
+    )
+      return false
+    return enforced
+  }
+  return (id, planned) => {
+    let groups = available.get(id)
+    if (groups === undefined) {
+      groups = checkInventory(id)
+      available.set(id, groups)
+    }
+    if (groups === false) return false
+    if (planned)
+      for (const other of planned) {
+        if (other === id) continue
+        if (
+          (groups.length && conflicts(other, groups)) ||
+          ownsItemOrEvolution(bundle, [other], id) ||
+          ownsItemOrEvolution(bundle, [id], other)
+        )
+          return false
+      }
+    return true
+  }
+}
+
+export function canRecommendItem(
+  bundle: SeedBundle,
+  state: ItemRecommendationState,
+  id: string,
+  planned?: readonly string[]
+): boolean {
+  return createItemEligibility(bundle, state)(id, planned)
 }
 
 export interface AugmentRequiredItemConflict {
@@ -235,10 +302,11 @@ export interface AugmentRequiredItemConflict {
 export function findAugmentRequiredItemConflict(
   bundle: SeedBundle,
   state: Pick<GameLiveState, 'currentItemIds' | 'pickedAugmentIds'>,
-  candidateAugmentId: string
+  candidateAugmentId: string,
+  effect = augmentEffect(bundle, candidateAugmentId)
 ): AugmentRequiredItemConflict | null {
   if (!state.currentItemIds.length) return null
-  const effect = augmentEffect(bundle, candidateAugmentId)
+  if (!effect.requiredItems?.length && !effect.anyOfItems?.length) return null
   if (effect.combinesInto && ownsItemOrEvolution(bundle, state.currentItemIds, effect.combinesInto))
     return null
   const augName = bundle.augments[candidateAugmentId]?.name ?? ''
@@ -264,11 +332,16 @@ export function findAugmentRequiredItemConflict(
     const reqGroups = itemConstraint(bundle, reqId).exclusiveGroups ?? []
     return state.currentItemIds.find((ownedId) => {
       if (ownedId === reqId) return false
-      if (ownsItemOrEvolution(bundle, [ownedId], reqId)) return false
-      if (isRecipeComponentOf(bundle, ownedId, reqId)) return false
-      if (QUEST_CONSUMED_BASES[ownedId]?.includes(reqId)) return true
-      const ownedGroups = itemConstraint(bundle, ownedId).exclusiveGroups ?? []
-      return reqGroups.some((group) => !allowed.has(group) && ownedGroups.includes(group))
+      if (!QUEST_CONSUMED_BASES[ownedId]?.includes(reqId)) {
+        if (!reqGroups.length) return false
+        const ownedGroups = itemConstraint(bundle, ownedId).exclusiveGroups ?? []
+        if (!reqGroups.some((group) => !allowed.has(group) && ownedGroups.includes(group)))
+          return false
+      }
+      return (
+        !ownsItemOrEvolution(bundle, [ownedId], reqId) &&
+        !isRecipeComponentOf(bundle, ownedId, reqId)
+      )
     })
   }
 

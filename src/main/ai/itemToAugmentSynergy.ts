@@ -33,9 +33,9 @@ const RULES = [
 export function itemToAugmentSynergy(
   bundle: SeedBundle,
   state: GameLiveState,
-  meta: AugmentMeta
+  meta: AugmentMeta,
+  completed = completedItemIds(bundle, state.currentItemIds)
 ): OwnedItemSynergy | undefined {
-  const completed = completedItemIds(bundle, state.currentItemIds)
   const upgrade = AUGMENT_UPGRADE_BASES[meta.name]
   const upgradeCandidates =
     meta.name.startsWith('升级：中娅') && upgrade

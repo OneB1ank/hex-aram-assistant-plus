@@ -71,7 +71,8 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
       isDead: true,
       isAugmentMilestone: true,
       currentItemIds: ['3118'],
-      pickedAugmentIds: ['1003'],
+      // Compare the two available choices. Item 3118 establishes the AP path.
+      pickedAugmentIds: [],
       candidateAugmentIds: ['1003', '1006'], // 炼狱导管 vs 玻璃大炮 against tanks + fed assassin
       cardSlots: [],
       lastUpdatedAt: Date.now()
@@ -84,15 +85,23 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
     expect(steadyAdvice.dynamicBuildPlan.filter((row) => !row.owned).length).toBeLessThanOrEqual(4)
     const winner = steadyAdvice.situationalCandidates.find((c) => c.isRecommendedPick)
     expect(winner?.augmentId).toBe('1003')
+    const staleOffer = computeLocalTacticalAdvice(
+      bundle,
+      { ...apMalphiteState, pickedAugmentIds: ['1003'] },
+      '54'
+    )
+    expect(staleOffer.situationalCandidates.map((row) => row.augmentId)).toEqual(['1006'])
+    expect(staleOffer.rerollAdvice).toBeNull()
     const fragile = steadyAdvice.situationalCandidates.find((c) => c.augmentId === '1006')
     expect(fragile?.ruleAdjustment).toBeLessThan(0)
 
     // Post-swap bench check: when Malphite ('54') is the team's SOLE tank, swapping to non-tank warns "换后无前排"
+    // Use a distinct bench id for the mock carry. A teammate cannot be on the bench.
     const benchWhenSoleTank = computeBenchSuggestions(
-      bundle,
+      { ...bundle, heroes: { ...bundle.heroes, '11': { ...bundle.heroes['10'], id: '11' } } },
       '54',
       ['54', '10', '238', '10', '238'],
-      ['10', '36']
+      ['11', '36']
     )
     expect(benchWhenSoleTank[0].reason).toContain('换后无前排')
     expect(benchWhenSoleTank[1].reason).toContain('换后补前排')

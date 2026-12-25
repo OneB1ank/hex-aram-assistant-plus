@@ -12,3 +12,6 @@ coverage/
 resources/native/*.exe
 resources/native/*.obj
 resources/native/*.pdb
+resources/seed-data/*.hbm
+resources/seed-data/*.hbm.partial
+src/renderer/src/lib/tencentHexSnapshot.json
