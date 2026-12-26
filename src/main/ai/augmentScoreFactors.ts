@@ -265,6 +265,7 @@ export function scoreFactors(
     hasConflict: Boolean(conflict?.hardConflict),
     comboName: pair?.comboName,
     comboSample: pair?.sample,
+    secondaryCombo: pair?.secondary,
     comboBasis:
       pair?.comboName && !pair.sample
         ? pair.observed

@@ -99,10 +99,14 @@ export function planFountainSubItems(
   const shortfall = Math.max(0, initial.effectiveCost - currentGold)
   const plan: FountainShoppingPlan = {
     targetItemId,
+    currentGold,
     targetFullGold: initial.fullGold,
     targetEffectiveCost: initial.effectiveCost,
     targetGoldRemaining: shortfall,
-    canCompleteNow: currentGold >= initial.effectiveCost,
+    canCompleteNow:
+      initial.effectiveCost > 0 &&
+      currentGold >= initial.effectiveCost &&
+      (freeSlots > 0 || initial.matchedOwnedIds.length > 0),
     freeSlots,
     recommendedComponents: []
   }

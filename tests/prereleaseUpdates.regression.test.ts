@@ -11,7 +11,7 @@ const manifest = (version: string) => ({
   version,
   tag: `v${version}`,
   publishedAt: null,
-  assets: [{ name: `HexBuddy-Setup-${version}.exe`, size: 10, sha256: 'a'.repeat(64) }]
+  assets: [{ name: `HexBuddyPlus-Setup-${version}.exe`, size: 10, sha256: 'a'.repeat(64) }]
 })
 
 afterEach(() => vi.unstubAllGlobals())

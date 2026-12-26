@@ -52,6 +52,8 @@ function index(value: Header, length: number): Header | undefined {
     ![value.kitDate, value.trioDate].every(
       (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s)
     ) ||
+    (value.resgDate !== undefined &&
+      (typeof value.resgDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.resgDate))) ||
     typeof value.trioVersion !== 'string' ||
     !value.trioVersion.startsWith(value.patch + '.') ||
     !/^\d+\.\d+\.\d+$/.test(value.trioVersion)
@@ -94,7 +96,20 @@ export class MayhemPack {
     private length: number
   ) {
     const { patch, mode, seq, kitDate, kitMatches, trioDate, trioVersion } = header
-    this.source = { patch, mode, seq, kitDate, kitMatches, trioDate, trioVersion }
+    this.source = {
+      patch,
+      mode,
+      seq,
+      kitDate,
+      kitMatches,
+      trioDate,
+      trioVersion,
+      resgDate: header.resgDate
+    }
+  }
+
+  info() {
+    return { version: { ...this.source }, heroes: Object.keys(this.header.heroes).length }
   }
 
   static async open(filename: string): Promise<MayhemPack | undefined> {
@@ -116,7 +131,7 @@ export class MayhemPack {
     }
   }
 
-  private compatible({ meta }: SeedBundle): boolean {
+  compatible({ meta }: SeedBundle): boolean {
     return (
       meta.patch === this.source.patch &&
       meta.mode === this.source.mode &&

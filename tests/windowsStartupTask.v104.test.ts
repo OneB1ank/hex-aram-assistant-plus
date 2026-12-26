@@ -43,7 +43,7 @@ beforeEach(() => {
   vi.stubEnv('USERNAME', 'Alice')
   vi.stubEnv(
     'PORTABLE_EXECUTABLE_FILE',
-    win32.join('D:\\', 'Apps with spaces', '海斗军师', 'HexBuddy.exe')
+    win32.join('D:\\', 'Apps with spaces', '海斗军师', 'HexBuddyPlus.exe')
   )
 })
 afterEach(() => {
@@ -52,10 +52,10 @@ afterEach(() => {
 })
 
 it('quotes a normalized Windows executable as a per-account highest-privilege logon task and clears legacy login after success', async () => {
-  const executable = win32.join('D:\\', 'Apps with spaces', '海斗军师', 'HexBuddy.exe')
+  const executable = win32.join('D:\\', 'Apps with spaces', '海斗军师', 'HexBuddyPlus.exe')
   const taskName = getWindowsStartupTaskName()
   const args = buildWindowsStartupTaskArgs(true, executable, taskName)
-  expect(taskName).toMatch(/^HexBuddyAutoStart-[a-f0-9]{12}$/)
+  expect(taskName).toMatch(/^HexBuddyPlusAutoStart-[a-f0-9]{12}$/)
   expect(args).toEqual([
     '/Create',
     '/F',
@@ -196,14 +196,14 @@ it.each([true, false])(
 )
 
 it.each([
-  'HexBuddyAutoStart',
-  'HexBuddyAutoStart-abc',
-  'HexBuddyAutoStart-ABCDEF012345',
+  'HexBuddyPlusAutoStart',
+  'HexBuddyPlusAutoStart-abc',
+  'HexBuddyPlusAutoStart-ABCDEF012345',
   'OtherTask-abcdef012345',
-  '../HexBuddyAutoStart-abcdef012345'
+  '../HexBuddyPlusAutoStart-abcdef012345'
 ])('rejects a legacy or unsafe task name %s', (taskName) => {
   expect(() => buildWindowsStartupTaskArgs(false, '', taskName)).toThrow()
   expect(() =>
-    buildWindowsStartupTaskArgs(true, win32.join('D:\\', 'HexBuddy.exe'), taskName)
+    buildWindowsStartupTaskArgs(true, win32.join('D:\\', 'HexBuddyPlus.exe'), taskName)
   ).toThrow()
 })

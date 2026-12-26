@@ -20,7 +20,16 @@ export interface PurchaseObservations {
   slots: Observation[][]
 }
 
+export interface ResgObservations {
+  date: string
+  pairs: ComboObservation[]
+  singles: Observation[]
+  /** Three items observed with these two augments. Not a third augment or a causal order. */
+  equipment: Record<string, ComboObservation[]>
+}
+
 interface CommonObservations {
+  resg?: ResgObservations
   heroId: string
   overall: Observation[]
   stages: Record<Round, Observation[]>
@@ -40,7 +49,18 @@ interface CommonObservations {
   routeBoots?: Record<string, Observation>
 }
 
+export interface MayhemPackageStatus {
+  active: 'bundled' | 'local' | 'none'
+  available: boolean
+  canRestore: boolean
+  version?: MayhemSource
+  heroes: number
+  latest?: string
+  message: string
+}
+
 export interface MayhemSource {
+  resgDate?: string
   patch: string
   mode: string
   seq: number
@@ -67,6 +87,7 @@ export interface MayhemGuide extends CommonObservations {
 }
 
 export interface PurchaseChoice {
+  pairIds?: string[]
   itemId: string
   augmentId?: string
   games: number

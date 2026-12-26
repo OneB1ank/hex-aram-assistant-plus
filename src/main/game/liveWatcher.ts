@@ -35,6 +35,7 @@ export interface LiveMatchSnapshot {
   lastKillerHeroId?: string | null
   currentLevel: number
   currentGold: number
+  goldUnavailable?: boolean
   isDead: boolean
   isAugmentMilestone: boolean
   currentItemIds: string[]
@@ -158,6 +159,11 @@ export class ReadOnlyLiveWatcher {
           normalizeCritChance(snap.liveStats?.stats.critChance ?? 0) >= 0.9,
           snap.currentLevel,
           snap.isDead ? 1 : 0,
+          snap.isDead && this.detailsVisible()
+            ? snap.goldUnavailable
+              ? '?'
+              : snap.currentGold
+            : '',
           snap.isAugmentMilestone ? 1 : 0,
           [...snap.currentItemIds].sort().join(','),
           snap.allyHeroIds.join(','),
@@ -244,7 +250,9 @@ export class ReadOnlyLiveWatcher {
       const enemyHeroIds = enemyPlayers.map((player) => player.heroId)
 
       const level = active?.level ?? 3
-      const currentGold = active?.currentGold ?? 1400
+      const value = active?.currentGold
+      const goldUnavailable = typeof value !== 'number' || !Number.isFinite(value) || value < 0
+      const currentGold = goldUnavailable ? 0 : Math.floor(value)
       const isDead = Boolean(mePlayer?.isDead)
       const currentItemIds = liveItemIds(mePlayer)
       const gameTimeSec = Math.max(0, Math.round(data.gameData?.gameTime ?? 0))
@@ -309,6 +317,7 @@ export class ReadOnlyLiveWatcher {
         lastKillerHeroId,
         currentLevel: level,
         currentGold,
+        goldUnavailable,
         isDead,
         isAugmentMilestone: AUGMENT_LEVELS.has(level) || (isDead && level >= 7),
         currentItemIds,

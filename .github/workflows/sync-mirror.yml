@@ -47,8 +47,8 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --dir release \
             --clobber \
-            --pattern "HexBuddy-Setup-${VERSION}.exe" \
-            --pattern "HexBuddy-Portable-${VERSION}.exe" \
+            --pattern "HexBuddyPlus-Setup-${VERSION}.exe" \
+            --pattern "HexBuddyPlus-Portable-${VERSION}.exe" \
             --pattern "$MANIFEST"
 
       - name: Sync verified release to download mirror

@@ -46,10 +46,10 @@ export function validChunk(
   const item = (id: unknown) => typeof id === 'string' && Object.hasOwn(bundle.items, id)
   const singles = (data: unknown) =>
     rows(data, 1024, ([id, n, r]) => card(id) && games(n) && rate(r))
-  const combos = (data: unknown, size: number) =>
+  const combos = (data: unknown, size: number, max = 128) =>
     rows(
       data,
-      128,
+      max,
       ([ids, n, r]) =>
         Array.isArray(ids) &&
         ids.length === size &&
@@ -76,6 +76,44 @@ export function validChunk(
     Array.isArray(data.slots) &&
     data.slots.length === 6 &&
     data.slots.every((s) => rows(s, 6, ([id, n, r]) => item(id) && games(n) && rate(r)))
+  if (value.resg !== undefined) {
+    const extra = value.resg
+    if (
+      !table(extra) ||
+      extra.date !== '2026-12-22' ||
+      bundle.meta.patch !== '16.24' ||
+      !singles(extra.singles) ||
+      !combos(extra.pairs, 2, 4096) ||
+      !Array.isArray(extra.pairs) ||
+      !table(extra.equipment)
+    )
+      return false
+    const totals = new Map<string, number>()
+    for (const [ids, total] of extra.pairs) {
+      const key = ids.join('-')
+      if (totals.has(key) || ids[0] >= ids[1]) return false
+      totals.set(key, total)
+    }
+    for (const [key, samples] of Object.entries(extra.equipment)) {
+      const total = totals.get(key)
+      if (
+        !total ||
+        !rows(
+          samples,
+          5,
+          ([items, n, wr]) =>
+            Array.isArray(items) &&
+            items.length === 3 &&
+            items.every(item) &&
+            new Set(items).size === 3 &&
+            games(n) &&
+            n <= total &&
+            rate(wr)
+        )
+      )
+        return false
+    }
+  }
   if (!view(value.general)) return false
   if (value.routeBoots !== undefined) {
     if (!table(value.routeBoots)) return false

@@ -22,7 +22,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('node:child_process', () => ({ spawn: paths.spawn }))
 import { AppUpdateService } from '../src/main/updater/updateService'
-const assetName = 'HexBuddy-Setup-0.5.3.exe'
+const assetName = 'HexBuddyPlus-Setup-0.5.3.exe'
 const original = Buffer.from('verified-package')
 const digest = `sha256:${createHash('sha256').update(original).digest('hex')}`
 
@@ -36,7 +36,7 @@ beforeEach(async () => {
   })
   paths.temp = await mkdtemp(join(tmpdir(), 'hexbuddy-update-test-'))
   paths.downloads = join(paths.temp, 'Downloads')
-  await mkdir(join(paths.temp, 'hexbuddy-updates'))
+  await mkdir(join(paths.temp, 'hexbuddy-plus-updates'))
 })
 afterEach(async () => {
   vi.clearAllTimers()
@@ -55,7 +55,7 @@ function mockRelease(name = assetName): void {
         new Response(
           JSON.stringify({
             tag_name: 'v0.5.3',
-            html_url: 'https://github.com/mik-myp/hex-aram-assistant/releases/tag/v0.5.3',
+            html_url: 'https://github.com/OneB1ank/hex-aram-assistant-plus/releases/tag/v0.5.3',
             assets: [
               {
                 name,
@@ -80,7 +80,7 @@ describe('updater cache validation', () => {
       tag_name: `v${version}`,
       assets: [
         {
-          name: `HexBuddy-Setup-${version}.exe`,
+          name: `HexBuddyPlus-Setup-${version}.exe`,
           size: original.length,
           digest,
           browser_download_url: 'https://example.invalid/setup.exe'
@@ -105,7 +105,7 @@ describe('updater cache validation', () => {
         latestVersion: '0.5.3'
       })
       expect(fetchMock).toHaveBeenCalledTimes(2)
-      expect(await readdir(join(paths.temp, 'hexbuddy-updates'))).toEqual([])
+      expect(await readdir(join(paths.temp, 'hexbuddy-plus-updates'))).toEqual([])
     } finally {
       resolveCheck(Response.json(release('0.5.4')))
       await checking
@@ -113,7 +113,7 @@ describe('updater cache validation', () => {
     expect(await updater.downloadUpdate()).toMatchObject({
       phase: 'downloaded',
       latestVersion: '0.5.4',
-      assetName: 'HexBuddy-Setup-0.5.4.exe'
+      assetName: 'HexBuddyPlus-Setup-0.5.4.exe'
     })
   })
 
@@ -181,11 +181,11 @@ describe('updater cache validation', () => {
     try {
       Object.defineProperty(process, 'platform', { ...platform, value: 'win32' })
       expect((await updater.downloadUpdate()).phase).toBe('error')
-      expect(await readdir(join(paths.temp, 'hexbuddy-updates'))).toEqual([])
+      expect(await readdir(join(paths.temp, 'hexbuddy-plus-updates'))).toEqual([])
       corrupt = false
       const [first] = await Promise.all([updater.downloadUpdate(), updater.downloadUpdate()])
       expect(first.phase).toBe('downloaded')
-      expect(await readdir(join(paths.temp, 'hexbuddy-updates'))).toEqual([assetName])
+      expect(await readdir(join(paths.temp, 'hexbuddy-plus-updates'))).toEqual([assetName])
       vi.useFakeTimers()
       const quit = vi.fn()
       expect(await updater.installDownloadedUpdate(quit)).toEqual({ ok: true })
@@ -204,7 +204,7 @@ describe('updater cache validation', () => {
         if (options?.method === 'HEAD') {
           const response = new Response(null)
           Object.defineProperty(response, 'url', {
-            value: 'https://github.com/mik-myp/hex-aram-assistant/releases/tag/v0.5.3'
+            value: 'https://github.com/OneB1ank/hex-aram-assistant-plus/releases/tag/v0.5.3'
           })
           return response
         }
@@ -221,7 +221,7 @@ describe('updater cache validation', () => {
       expect((await updater.downloadUpdate()).phase).toBe('error')
       expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('.exe'))).toBe(false)
       // Even an injected current-process path must not bypass the installation guard.
-      const file = join(paths.temp, 'hexbuddy-updates', assetName)
+      const file = join(paths.temp, 'hexbuddy-plus-updates', assetName)
       await writeFile(file, original)
       Object.assign(updater, { state: { ...updater.getState(), downloadedFilePath: file } })
       const quit = vi.fn()
@@ -284,7 +284,7 @@ describe('updater cache validation', () => {
 
   it('BUG-014 rejects same-size corrupted cached packages instead of marking them installable', async () => {
     await writeFile(
-      join(paths.temp, 'hexbuddy-updates', assetName),
+      join(paths.temp, 'hexbuddy-plus-updates', assetName),
       Buffer.alloc(original.length, 0)
     )
     mockRelease()
@@ -293,12 +293,12 @@ describe('updater cache validation', () => {
     expect(state.downloadedFilePath).toBeNull()
   })
   it('accepts an unchanged cached package matching both size and published digest', async () => {
-    await writeFile(join(paths.temp, 'hexbuddy-updates', assetName), original)
+    await writeFile(join(paths.temp, 'hexbuddy-plus-updates', assetName), original)
     mockRelease()
     expect((await new AppUpdateService().checkForUpdates()).phase).toBe('downloaded')
   })
   it('checks integrity again before installation if a previously valid file changes', async () => {
-    const file = join(paths.temp, 'hexbuddy-updates', assetName)
+    const file = join(paths.temp, 'hexbuddy-plus-updates', assetName)
     await writeFile(file, original)
     mockRelease()
     const updater = new AppUpdateService()
@@ -342,7 +342,7 @@ describe('updater cache validation', () => {
         if (options?.method === 'HEAD') {
           const response = new Response(null)
           Object.defineProperty(response, 'url', {
-            value: 'https://github.com/mik-myp/hex-aram-assistant/releases/tag/v0.5.3'
+            value: 'https://github.com/OneB1ank/hex-aram-assistant-plus/releases/tag/v0.5.3'
           })
           return response
         }
@@ -357,7 +357,7 @@ describe('updater cache validation', () => {
 })
 
 describe('portable manual replacement', () => {
-  const portableAsset = 'HexBuddy-Portable-0.5.3.exe'
+  const portableAsset = 'HexBuddyPlus-Portable-0.5.3.exe'
 
   function mockPortableDownload(body = original): void {
     vi.stubGlobal(
@@ -388,7 +388,7 @@ describe('portable manual replacement', () => {
 
   it('downloads beside the current executable, reuses the verified cache and only reveals the new file', async () => {
     const directory = join(paths.temp, 'portable')
-    const currentFile = join(directory, 'HexBuddy-Portable-0.5.2.exe')
+    const currentFile = join(directory, 'HexBuddyPlus-Portable-0.5.2.exe')
     await mkdir(directory)
     await writeFile(currentFile, 'running-version')
     vi.stubEnv('PORTABLE_EXECUTABLE_FILE', currentFile)
@@ -403,13 +403,13 @@ describe('portable manual replacement', () => {
       downloadPercent: 100
     })
     expect(await readFile(downloadedFile)).toEqual(original)
-    expect(await readdir(directory)).toEqual(['HexBuddy-Portable-0.5.2.exe', portableAsset])
+    expect(await readdir(directory)).toEqual(['HexBuddyPlus-Portable-0.5.2.exe', portableAsset])
     const cached = await new AppUpdateService().checkForUpdates()
     expect(cached).toMatchObject({ phase: 'downloaded', downloadedFilePath: downloadedFile })
     const prepareQuit = vi.fn()
     await expect(updater.installDownloadedUpdate(prepareQuit)).resolves.toEqual({
       ok: true,
-      message: '新版本便携包已校验就绪并打开所在目录，请关闭当前 HexBuddy 后直接替换旧版文件。'
+      message: '新版本便携包已校验就绪并打开所在目录，请关闭当前 HexBuddy Plus 后直接替换旧版文件。'
     })
     expect(paths.reveal).toHaveBeenCalledWith(downloadedFile)
     expect(prepareQuit).not.toHaveBeenCalled()
@@ -446,7 +446,7 @@ describe('portable manual replacement', () => {
       mockPortableDownload()
       const updater = new AppUpdateService()
       const directory =
-        fallback === 'downloads' ? paths.downloads : join(paths.temp, 'hexbuddy-updates')
+        fallback === 'downloads' ? paths.downloads : join(paths.temp, 'hexbuddy-plus-updates')
       const downloadedFile = join(directory, portableAsset)
       expect(await updater.downloadUpdate()).toMatchObject({
         phase: 'downloaded',

@@ -42,14 +42,17 @@ describe('per-round and combination observations', () => {
     expect(pair.situationReasons.join(' ')).toContain('53036')
     expect(pair.adjustmentBuckets?.combo).toBeGreaterThan(0)
     const trio = evaluate(bundle, ['2018', '1373'])
-    expect(trio.comboSample).toMatchObject({ games: 223, winRate: 0.8744, source: 'ARAMGG' })
-    expect(trio.situationReasons.join(' ')).toContain('223')
-    expect(trio.comboPartnerName).toBe('缩小引擎、纯粹主义者 - 术师')
-    expect(trio.comboName).toBeUndefined()
+    expect(trio.comboSample).toMatchObject({ games: 53036, partial: true, source: 'ARAMKit' })
+    expect(trio.secondaryCombo).toMatchObject({ games: 223, winRate: 0.8744, source: 'ARAMGG' })
+    expect(trio.comboPartnerName).toBe('缩小引擎')
+    expect(trio.comboName).toBe(pair.comboName)
+    expect(trio.adjustmentBuckets?.combo).toBe(pair.adjustmentBuckets?.combo)
+    expect(trio.comparison).toMatch(/分|样本/)
     bundle.mayhem.pairs = []
-    expect(evaluate(bundle, ['1373', '2018']).adjustmentBuckets?.combo).toBe(
-      trio.adjustmentBuckets?.combo
-    )
+    const alone = evaluate(bundle, ['1373', '2018'])
+    expect(alone.comboSample?.games).toBe(223)
+    expect(alone.comboName).toBeUndefined()
+    expect(alone.adjustmentBuckets!.combo).toBeLessThan(trio.adjustmentBuckets!.combo)
     expect(evaluate(bundle, ['1373']).comboSample).toBeUndefined()
   })
   it('chooses one well-supported subset regardless of row order and marks partial matches', () => {
@@ -61,7 +64,7 @@ describe('per-round and combination observations', () => {
     bundle.mayhem.pairs.reverse()
     expect(evaluate(bundle, ['1373', '1030']).comboSample).toEqual(partial.comboSample)
     expect(evaluate(bundle, ['1373']).comboSample?.partial).toBeFalsy()
-    expect(evaluate(bundle, ['1373', '2018', '1030']).comboSample).toMatchObject({
+    expect(evaluate(bundle, ['1373', '2018', '1030']).secondaryCombo).toMatchObject({
       games: 223,
       partial: true
     })
@@ -69,6 +72,47 @@ describe('per-round and combination observations', () => {
     const negative = evaluate(bundle, ['1373'])
     expect(negative.comboPartnerName).toBe('缩小引擎')
     expect(negative.comboName).toBeUndefined()
+  })
+  it('compares same-source baselines and does not lock when reliable observations disagree', () => {
+    const bundle = mayhemFixture(seed)
+    bundle.mayhem.trios[0] = [['1373', '2018', '2087'], 1200, 0.33]
+    const opposed = evaluate(bundle, ['1373', '2018'])
+    expect(opposed.comboName).toBeUndefined()
+    expect(opposed.comboSample?.games).toBe(53036)
+    bundle.mayhem.overall = []
+    const calibrated = evaluate(bundle, ['1373', '2018'])
+    expect(calibrated.comboSample?.games).toBe(1200)
+    expect(calibrated.adjustmentBuckets!.combo).toBeLessThan(0)
+  })
+  it('uses the ResG cohort only with its own singles and preserves stronger records', () => {
+    const b = mayhemFixture(seed)
+    b.mayhem.resg = {
+      date: '2026-12-22',
+      singles: [
+        ['1373', 242873, 0.4505],
+        ['2087', 3000, 0.78]
+      ],
+      pairs: [[['1373', '2087'], 2199, 0.7331]],
+      equipment: {}
+    }
+    expect(evaluate(b, ['1373']).comboSample?.source).toBe('ARAMKit')
+    b.mayhem.pairs = []
+    const row = evaluate(b, ['1373'])
+    expect(row.comboSample?.source).toBe('ResG')
+    expect(row.actionDirective).not.toMatch(/^ResG|\s$/)
+    b.mayhem.resg.pairs = [[['1030', '1373'], 2297, 0.4532]]
+    const other = computeLocalTacticalAdvice(
+      b,
+      makeGameState({
+        myHeroId: '22',
+        pickedAugmentIds: ['1373'],
+        candidateAugmentIds: ['2087', '1030']
+      }),
+      '22'
+    ).situationalCandidates[1]
+    expect(other.comboSample?.source).toBe('ResG')
+    expect(other.actionDirective).not.toMatch(/^ResG|\s$/)
+    expect(row.adjustmentBuckets!.combo).toBeLessThan(0)
   })
   it('distinguishes a rule match from the candidate’s round sample', () => {
     const result = evaluate(mayhemFixture(seed), ['1045'])

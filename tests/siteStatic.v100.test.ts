@@ -15,7 +15,7 @@ const manifest = () => ({
   tag: 'v0.9.4',
   publishedAt: null,
   assets: ['Setup', 'Portable'].map((kind) => ({
-    name: `HexBuddy-${kind}-0.9.4.exe`,
+    name: `HexBuddyPlus-${kind}-0.9.4.exe`,
     size: 1024,
     sha256
   }))
@@ -178,7 +178,9 @@ describe('standalone site security and contract rendering', () => {
       expect(lstatSync(join(directory, source.slice(1))).isFile()).toBe(true)
     }
     for (const [, target] of html.matchAll(/\b(?:href|src)="([^"]+)"/g)) {
-      expect(target).toMatch(/^(?:#|\/(?!\/)|https:\/\/github\.com\/mik-myp\/hex-aram-assistant$)/)
+      expect(target).toMatch(
+        /^(?:#|\/(?!\/)|https:\/\/github\.com\/OneB1ank\/hex-aram-assistant-plus$)/
+      )
     }
     for (const entry of readdirSync(directory))
       expect(lstatSync(join(directory, entry)).isSymbolicLink()).toBe(false)
@@ -191,9 +193,9 @@ describe('standalone site security and contract rendering', () => {
       Response.json(url.includes('downloads') ? manifest() : summary())
     )
     await view.settled()
-    expect(view.node('setup-link').href).toBe('/downloads/HexBuddy-Setup-0.9.4.exe')
+    expect(view.node('setup-link').href).toBe('/downloads/HexBuddyPlus-Setup-0.9.4.exe')
     expect(view.node('setup-link-label').textContent).toBe('下载安装版')
-    expect(view.node('portable-link').href).toBe('/downloads/HexBuddy-Portable-0.9.4.exe')
+    expect(view.node('portable-link').href).toBe('/downloads/HexBuddyPlus-Portable-0.9.4.exe')
     expect(view.node('portable-link-label').textContent).toBe('下载便携版')
     expect(view.node('setup-sha').textContent).toBe(sha256)
     expect(view.node('setup-checksum').hidden).toBe(false)
@@ -277,7 +279,7 @@ describe('standalone site security and contract rendering', () => {
       )
     )
     await view.settled()
-    expect(view.node('setup-link').href).toBe('/downloads/HexBuddy-Setup-0.9.4.exe')
+    expect(view.node('setup-link').href).toBe('/downloads/HexBuddyPlus-Setup-0.9.4.exe')
   })
   it.each(['header', 'stream'])('rejects oversized %s payloads before rendering', async (kind) => {
     const view = render(

@@ -10,6 +10,7 @@ export interface PairEvidence {
   reason: string
   observed: boolean
   sample?: SituationalAugmentEval['comboSample']
+  secondary?: SituationalAugmentEval['comboSample']
   comboName?: string
   partnerNames?: string
 }

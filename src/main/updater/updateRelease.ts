@@ -8,7 +8,7 @@ import {
 import { compareSemver, isPrereleaseVersion } from '@shared/semver'
 import type { UpdateChannel } from '@shared/types'
 
-export const GITHUB_REPO = 'mik-myp/hex-aram-assistant'
+export const GITHUB_REPO = 'OneB1ank/hex-aram-assistant-plus'
 export const RELEASES_PAGE_URL = `https://github.com/${GITHUB_REPO}/releases/latest`
 const RELEASE_API_URL = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`
 
@@ -144,7 +144,8 @@ export async function fetchLatestRelease(
   const page = new URL(htmlRes.url)
   const tagMatch =
     page.origin === 'https://github.com' &&
-    page.pathname.match(/^\/mik-myp\/hex-aram-assistant\/releases\/tag\/([^/]+)$/)
+    page.pathname.startsWith(`/${GITHUB_REPO}/releases/tag/`) &&
+    page.pathname.match(/\/releases\/tag\/([^/]+)$/)
   if (!htmlRes.ok || !tagMatch) throw new Error('未解析到有效 GitHub Release 版本号')
   const tag = decodeURIComponent(tagMatch[1]),
     ver = normalizeVersion(tag)
@@ -156,10 +157,10 @@ export async function fetchLatestRelease(
     body: await fetchFallbackChangelogSection(GITHUB_REPO, tag, ver, signal),
     published_at: null,
     assets: ['Setup', 'Portable'].map((kind) => ({
-      name: `HexBuddy-${kind}-${ver}.exe`,
+      name: `HexBuddyPlus-${kind}-${ver}.exe`,
       size: 0,
       digest: null,
-      browser_download_url: `${dlBase}/HexBuddy-${kind}-${ver}.exe`
+      browser_download_url: `${dlBase}/HexBuddyPlus-${kind}-${ver}.exe`
     }))
   }
 }

@@ -3,6 +3,7 @@ import { readFile, rm } from 'node:fs/promises'
 import { parseSeedBundle } from '@shared/seedBundleSchema'
 import type { DatasetMetadata, SeedBundle } from '@shared/types'
 import { MayhemPack, mayhemLocation } from './mayhemPack'
+import { MayhemUpdates, localMayhemFile } from './mayhemUpdates'
 import { CnOverlayCoordinator } from './cnOverlayCoordinator'
 import { getCachedBundleBytes, readBundledFromDisk, writeCachedBundle } from './datasetCache'
 import { restoreBoundItemEvidence } from './boundItemMigration'
@@ -30,7 +31,27 @@ const KIWI_CATALOG_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000
 
 export class DataSyncService {
   private bundle: SeedBundle | null = null
-  private mayhem?: MayhemPack
+  private extensions?: MayhemUpdates
+
+  private get mayhem() {
+    return this.bundle ? this.extensions?.active(this.bundle) : undefined
+  }
+
+  extensionStatus() {
+    if (!this.extensions) throw new Error('扩展尚未初始化')
+    return this.extensions.status(this.getBundle())
+  }
+
+  updateExtension(filename: string | null) {
+    return this.enqueue(async () => {
+      const signal = this.getBackgroundSyncSignal()
+      signal.throwIfAborted()
+      if (!this.extensions) throw new Error('扩展尚未初始化')
+      if (filename === null) await this.extensions.restore()
+      else await this.extensions.install(filename, this.getBundle(), signal)
+      return this.extensionStatus()
+    })
+  }
   private cnStats = new CnOverlayCoordinator((bundle) => {
     this.bundle = bundle
   })
@@ -87,7 +108,8 @@ export class DataSyncService {
       readBundledFromDisk(),
       MayhemPack.open(mayhemLocation(resolveBundledSeedPath()))
     ])
-    this.mayhem = supplement
+    this.extensions = new MayhemUpdates(localMayhemFile(cachedPath), supplement)
+    await this.extensions.load()
 
     let cached: SeedBundle | null = null
     const hasCachedFile = existsSync(cachedPath)

@@ -6,7 +6,10 @@ export function RerollReadout({ advice }: { advice: RerollOfferAdvice }) {
   const estimate = advice.estimate
   return (
     <span className="inline-flex gap-2 items-center justify-center flex-wrap">
-      <span>{advice.summary}</span>
+      <span>
+        {advice.round && '第 ' + advice.round + ' 轮 · '}
+        {advice.summary}
+      </span>
       {estimate && (
         <span className="font-medium text-slate-200 tabular-nums" data-hud-role="reroll-estimate">
           {advice.estimateBasis === 'round' ? '同轮' : '全轮'}

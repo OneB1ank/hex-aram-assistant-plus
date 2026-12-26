@@ -1,4 +1,4 @@
-import type { PurchaseCatalog } from '@shared/mayhem'
+import type { MayhemPackageStatus, PurchaseCatalog } from '@shared/mayhem'
 import type { ItemRecipe } from '../shared/seedExtensions'
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import type { HistoryAction, HistoryView } from '@shared/personalHistory'
@@ -35,6 +35,7 @@ import type {
 } from '@shared/types'
 
 export interface HexBuddyApi {
+  mayhemExtension: (action: 'status' | 'import' | 'restore') => Promise<MayhemPackageStatus>
   getDiagnosticReportStatus: () => Promise<DiagnosticReportStatus>
   previewDiagnosticReport: (description: string) => Promise<DiagnosticReportPreview>
   submitDiagnosticReport: (payload: {
@@ -199,6 +200,7 @@ export interface HexBuddyApi {
 }
 
 const api: HexBuddyApi = {
+  mayhemExtension: (action) => ipcRenderer.invoke('data:mayhem-extension', action),
   getDiagnosticReportStatus: () => ipcRenderer.invoke('diagnostics:get-status'),
   previewDiagnosticReport: (description) => ipcRenderer.invoke('diagnostics:preview', description),
   submitDiagnosticReport: (payload) => ipcRenderer.invoke('diagnostics:submit', payload),

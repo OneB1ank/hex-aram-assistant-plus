@@ -230,6 +230,13 @@ describe('HexBuddy Spatial HUD & Global Tactical Engine', () => {
         currentItemIds: [],
         pickedAugmentIds: [],
         candidateAugmentIds: weakOfferIds,
+        augmentSelection: {
+          phase: 'offered',
+          milestone: 7,
+          offerId: 'weak',
+          candidateIds: weakOfferIds,
+          rerolls: { observed: 0, remaining: 2 }
+        },
         cardSlots: buildResolutionAwareCardSlots(weakOfferIds, 1920, 1080),
         lastUpdatedAt: Date.now()
       },

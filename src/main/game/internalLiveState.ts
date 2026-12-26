@@ -7,6 +7,7 @@ export function internalLiveState(): GameLiveState {
   return {
     ...runtime.gameState,
     currentGold: live.currentGold,
+    goldUnavailable: live.goldUnavailable,
     currentLevel: live.currentLevel,
     currentItemIds: live.currentItemIds,
     liveStats: live.liveStats,

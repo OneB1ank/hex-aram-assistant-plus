@@ -15,7 +15,7 @@ const SEMVER =
 export function buildReleaseManifest({ version, assets, releaseNotes, publishedAt = null }) {
   if (typeof version !== 'string' || version.length > 64 || !SEMVER.test(version))
     throw new Error('Invalid release version')
-  const expected = ['Setup', 'Portable'].map((kind) => `HexBuddy-${kind}-${version}.exe`)
+  const expected = ['Setup', 'Portable'].map((kind) => `HexBuddyPlus-${kind}-${version}.exe`)
   if (
     !Array.isArray(assets) ||
     assets.length !== 2 ||
@@ -51,7 +51,7 @@ export function buildReleaseManifest({ version, assets, releaseNotes, publishedA
     version,
     tag: `v${version}`,
     publishedAt,
-    releasePageUrl: `https://github.com/mik-myp/hex-aram-assistant/releases/tag/v${version}`,
+    releasePageUrl: `https://github.com/OneB1ank/hex-aram-assistant-plus/releases/tag/v${version}`,
     ...(releaseNotes ? { releaseNotes } : {}),
     assets: expected.map((name) => {
       const asset = assets.find((item) => item.name === name)
@@ -92,7 +92,7 @@ export async function generateReleaseManifest({
   const names = await fsApi.readdir(directory),
     assets = []
   for (const kind of ['Setup', 'Portable']) {
-    const name = `HexBuddy-${kind}-${selectedVersion}.exe`
+    const name = `HexBuddyPlus-${kind}-${selectedVersion}.exe`
     if (!names.includes(name)) throw new Error(`Missing artifact or version mismatch: ${name}`)
     const source = pathApi.join(directory, name)
     const info = await fsApi.lstat(source)

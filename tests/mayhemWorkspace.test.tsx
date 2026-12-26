@@ -86,6 +86,25 @@ describe('next augment advice', () => {
     expect(advise(['2087', '1373'])).toEqual(third)
     expect(advise(['1373'], data, 'gold')).toEqual([])
   })
+  it('keeps a reliable pair on the desktop even when there is an overlapping small trio', () => {
+    const rows = advise(['1373', '2018'])
+    expect(rows[0]).toMatchObject({
+      id: '2087',
+      games: 53036,
+      kind: 'partial',
+      trioContext: { games: 223 }
+    })
+    expect(advise(['2018', '1373'])).toEqual(rows)
+  })
+  it('compares calibrated support even when a pair has fewer raw games than a trio', () => {
+    const input: MayhemGuide = {
+      ...data,
+      pairs: [[['1373', '2087'], 800, 0.6]],
+      trios: [[['1373', '2018', '2087'], 1000, 0.7]]
+    }
+    expect(advise(['1373', '2018'], input)[0]).toMatchObject({ kind: 'partial', games: 800 })
+    expect(advise(['1373', '2018'], { ...input, overall: [] })[0]).toMatchObject({ kind: 'trio' })
+  })
   it('prefers established records and keeps small samples in order of support', () => {
     const input: MayhemGuide = {
       ...data,

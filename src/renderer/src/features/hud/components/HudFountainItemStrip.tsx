@@ -34,7 +34,7 @@ export const HudFountainItemStrip: React.FC<HudFountainItemStripProps> = ({ advi
           className="flex min-w-0 shrink items-center gap-1.5 rounded border-2 border-[#5CF2E5] px-1 text-[#5CF2E5]"
         >
           <img src={nextItem.iconUrl} alt={nextItem.name} className="h-7 w-7 shrink-0 rounded" />
-          <span className="truncate text-[11px] font-semibold">下件：{nextItem.name}</span>
+          <span className="truncate text-[12px] font-semibold">下件：{nextItem.name}</span>
         </div>
       )}
       <div

@@ -292,8 +292,8 @@ describe('release workflow safety contracts', () => {
       tag: 'v1.0.5',
       version: '1.0.5',
       assets: [
-        { name: 'HexBuddy-Setup-1.0.5.exe', sha256: 'a'.repeat(64), size: 10 },
-        { name: 'HexBuddy-Portable-1.0.5.exe', sha256: 'b'.repeat(64), size: 20 }
+        { name: 'HexBuddyPlus-Setup-1.0.5.exe', sha256: 'a'.repeat(64), size: 10 },
+        { name: 'HexBuddyPlus-Portable-1.0.5.exe', sha256: 'b'.repeat(64), size: 20 }
       ]
     }
     expect(() => buildReleaseAssetPlan(manifest, 'v1.0.4')).toThrow(/tag/i)

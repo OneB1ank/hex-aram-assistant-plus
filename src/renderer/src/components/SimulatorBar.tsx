@@ -113,6 +113,7 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
           </svg>
           <b>
             Hex<span>Buddy</span>
+            <sup className="text-[11px] text-[#5ce0cb]">Plus</sup>
           </b>
           <div
             title={
@@ -208,7 +209,9 @@ export const SimulatorBar: React.FC<SimulatorBarProps> = ({
               aria-label={updateLabel}
             >
               <ArrowUpCircle data-icon="inline-start" />
-              <span className="titlebar-action-label max-w-52 truncate">{updateLabel}</span>
+              <span className="titlebar-action-label max-w-[7.5rem] min-[1740px]:max-w-52 truncate">
+                {updateLabel}
+              </span>
             </Button>
           )}
 

@@ -16,6 +16,39 @@ import { prepareScoreContext, scoreFactors } from './augmentScoreFactors'
 import { buildAugmentActionDirective } from './augmentActionDirective'
 import { createItemEligibility } from './itemConstraints'
 
+/** Compare the actual contributions used by the ranking, including caps, not raw win rates. */
+function compareChoice(
+  card: SituationalAugmentEval,
+  leader?: SituationalAugmentEval,
+  second?: SituationalAugmentEval
+): string | undefined {
+  if (card.hasConflict) return '与已有机制冲突'
+  if (card.excluded) return '结算不可靠，不参与排名'
+  if (card.referenceOnly)
+    return card.statistics ? '单卡不足 200 场，仅供参考' : '缺少单卡统计，仅供参考'
+  if (!leader) return
+  const first = card === leader
+  const other = first ? second : card
+  if (!other) return '其余候选冲突或缺可靠样本'
+  const gap = leader.rankingScore - other.rankingScore
+  if (gap < 0.01) return '推荐分相同，按卡位顺序'
+  const a = leader.adjustmentBuckets
+  const b = other.adjustmentBuckets
+  const differences: [string, number][] = [
+    ['单卡基础', (leader.baselineScore ?? 0) - (other.baselineScore ?? 0)],
+    ['强化联动', (a?.combo ?? 0) - (b?.combo ?? 0)],
+    ['出装契合', (a?.route ?? 0) - (b?.route ?? 0)],
+    ['阵容适配', (a?.team ?? 0) - (b?.team ?? 0)],
+    ['轮次适配', (a?.timing ?? 0) - (b?.timing ?? 0)],
+    ['机制兼容', (a?.conflict ?? 0) - (b?.conflict ?? 0)],
+    ['玩法契合', (a?.fun ?? 0) - (b?.fun ?? 0)],
+    ['加分上限', (a?.cap ?? 0) - (b?.cap ?? 0)]
+  ]
+  const [factor] = differences.reduce((max, v) => (v[1] > max[1] ? v : max))
+  const margin = gap < 0.1 ? '<0.1' : gap.toFixed(1)
+  return first ? `${factor}占优 · 领先次选 ${margin} 分` : `${factor}偏弱 · 落后首选 ${margin} 分`
+}
+
 export interface AugmentScoringOptions {
   activeArchetype?: ArchetypeCard | null
   includeRoutePreview?: boolean
@@ -139,6 +172,7 @@ export function evaluateSituationalAugments(
       rarityRank,
       roundSample,
       comboSample: result.comboSample,
+      secondaryCombo: result.secondaryCombo,
       comboBasis: result.comboBasis,
       bandSample: excluded ? undefined : bandObservation(bundle, heroId, id),
       isRecommendedPick: false,
@@ -192,9 +226,11 @@ export function evaluateSituationalAugments(
   const reliable = raw
     .filter((ev) => !ev.excluded && !ev.hasConflict && (ev.statistics?.games ?? 0) >= 200)
     .sort((a, b) => b.rankingScore - a.rankingScore)
+  const leader = reliable[0]
   return raw.map((ev) => {
     const evaluated = {
       ...ev,
+      comparison: raw.length < 2 ? undefined : compareChoice(ev, leader, reliable[1]),
       isRecommendedPick: raw.length >= 2 && ev.augmentId === reliable[0]?.augmentId
     }
     return {

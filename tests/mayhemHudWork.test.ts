@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { createSimulatorScene, makeDefaultCardSlots } from '../src/main/game/mockSimulator'
 import { computeLocalTacticalAdvice } from '../src/main/ai/tacticalEngine'
 import { adviceContextKey } from '../src/renderer/src/features/hud/hudPresentation'
+import { buildHudStateProjectionKey } from '../src/shared/hudProjection'
 import { buildHudAdviceRenderKey } from '../src/shared/hudAdviceProjection'
 import { makeGameState } from './helpers/regressionFixtures'
 import { mayhemFixture } from './helpers/mayhemFixture'
@@ -73,6 +74,24 @@ describe('HUD workload follows visible panels', () => {
       expect(adviceContextKey({ ...state, ...change }, hero)).not.toBe(key)
     }
     expect(adviceContextKey({ ...state, currentGold: 1 }, hero)).toBe(key)
+  })
+  it('updates the open shop when gold changes and never invents missing gold', () => {
+    const dead = { ...live, isDead: true, currentGold: 800 }
+    const rich = { ...dead, currentGold: 5000 }
+    const options = { forHud: true, drawerOpen: true }
+    expect(buildHudStateProjectionKey(dead, false)).toBe(buildHudStateProjectionKey(rich, false))
+    expect(buildHudStateProjectionKey(dead, true)).not.toBe(buildHudStateProjectionKey(rich, true))
+    const plan = computeLocalTacticalAdvice(seed, rich, hero, options)
+    expect(plan.fountainShopping).toMatchObject({ currentGold: 5000, canCompleteNow: true })
+    const missing = computeLocalTacticalAdvice(
+      seed,
+      { ...rich, goldUnavailable: true },
+      hero,
+      options
+    )
+    expect(missing.fountainShopping).toBeUndefined()
+    expect(missing.immediateNextItem?.affordableNow).toBe(false)
+    expect(missing.goldUnavailable).toBe(true)
   })
   it('keeps draft coverage without doing live shopping', () => {
     const state = createSimulatorScene('champ-select', seed)

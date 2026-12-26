@@ -550,6 +550,7 @@ export const HudSpatialBadgesLayer: React.FC<HudSpatialBadgesLayerProps> = ({
                   isBest={isBest}
                   isTrap={isTrap}
                   spent={gameState.augmentSelection?.spentSlots?.includes(slot.slotIndex)}
+                  budgetUnknown={gameState.augmentSelection?.rerolls?.remaining === undefined}
                   opacityMode={opacityMode}
                   densityMode={densityMode}
                 />

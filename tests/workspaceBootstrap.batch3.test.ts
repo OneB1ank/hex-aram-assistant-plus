@@ -71,7 +71,7 @@ const updateState: AppUpdateState = {
   isPortable: false,
   releaseNotes: '',
   publishedAt: null,
-  releasePageUrl: 'https://github.com/mik-myp/hex-aram-assistant/releases',
+  releasePageUrl: 'https://github.com/OneB1ank/hex-aram-assistant-plus/releases',
   assetName: null,
   assetSize: 0,
   downloadPercent: 0,

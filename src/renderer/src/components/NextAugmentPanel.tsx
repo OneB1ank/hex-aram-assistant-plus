@@ -24,15 +24,17 @@ export function NextAugmentPanel({ data, augments, selected, onPick }: Props) {
   const conflict =
     third && hardAugmentConflict([augments[selected[0]]], augments[selected[1]], data.source)
   const first = rows[0]
+  const mixed = rows.some((v) => v.kind !== first.kind || v.resg !== first.resg)
+  const pairSource = first?.resg ? 'ResG' : 'ARAMKit'
   const small = first && first.games < 500
   const basis =
     first?.kind === 'round'
       ? 'ARAMKit · 第 ' + (third ? 3 : 2) + ' 轮单卡'
       : first?.kind === 'partial'
-        ? 'ARAMKit · 仅有双卡'
+        ? pairSource + ' · 仅有双卡'
         : third
           ? 'ARAMGG · 全球三卡'
-          : 'ARAMKit · 双卡'
+          : pairSource + ' · 双卡'
   return (
     <section className="hb-section hb-next-panel" aria-label="下一张强化建议">
       <div className="hb-section-heading">
@@ -63,10 +65,16 @@ export function NextAugmentPanel({ data, augments, selected, onPick }: Props) {
           <>
             <div className="hb-next-source">
               <small>
-                {basis}
+                {mixed ? '按来源分列' : basis}
                 {first.kind === 'round' ? '胜率' : ' · 组合胜率'}
               </small>
-              <small>{small ? '均为小样本，按场次排序' : '排序兼顾胜率和场次'}</small>
+              <small>
+                {small
+                  ? '均为小样本，按场次排序'
+                  : mixed
+                    ? '优先可靠三卡，再看场次'
+                    : '排序兼顾胜率和场次'}
+              </small>
             </div>
             {rows.map((row, index) => {
               const card = augments[row.id]
@@ -96,6 +104,13 @@ export function NextAugmentPanel({ data, augments, selected, onPick }: Props) {
                       <b>{card.name}</b>
                       <small>
                         <span>{RARITY_LABEL[card.rarity]}</span> · {reason}
+                        {mixed &&
+                          (row.kind === 'trio'
+                            ? ' · ARAMGG 三卡'
+                            : row.resg
+                              ? ' · ResG 双卡'
+                              : ' · ARAMKit 双卡')}
+                        {row.trioContext && <> · 另有三卡 {row.trioContext.games} 场，仅参考</>}
                       </small>
                     </div>
                   </div>
@@ -116,9 +131,11 @@ export function NextAugmentPanel({ data, augments, selected, onPick }: Props) {
             <p className="hb-hint">
               {first.kind === 'round'
                 ? '缺少匹配组合。仅看该英雄本轮至少 500 场的单卡，表现接近时优先保留同类备选。'
-                : first.kind === 'partial'
-                  ? '暂无匹配的三卡记录，每项只与标出的那张强化配对。'
-                  : '统计同场持有的组合，不区分拿取顺序。'}
+                : mixed || rows.some((v) => v.trioContext)
+                  ? '双卡只匹配标出的搭档，三卡同时匹配两张。来源不同，场次与胜率分开看。'
+                  : first.kind === 'partial'
+                    ? '暂无匹配的三卡记录，每项只与标出的那张强化配对。'
+                    : '统计同场持有的组合，不区分拿取顺序。'}
               {small && '不足 500 场，胜率波动较大。'}
             </p>
           </>

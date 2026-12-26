@@ -74,7 +74,10 @@ describe('reroll decisions', () => {
   it('ignores unknown and low samples, protects the final roll and never recommends spending zero', () => {
     const cards = [card(0, 12), card(1, 9), card(2, 8)]
     const advise = (n?: number) => evaluateRerollAdvice(seed, [], cards, pool, n)
-    expect(advise().rerollAdvice?.suggestedRerollIds).toHaveLength(3)
+    expect(advise(3).rerollAdvice?.suggestedRerollIds).toHaveLength(3)
+    expect(advise().rerollAdvice?.suggestedRerollIds).toEqual([ids[2]])
+    expect(advise().rerollAdvice?.shouldReroll).toBe(false)
+    expect(advise().rerollAdvice?.summary).toContain('若有刷新')
     expect(advise(0).annotatedCandidates.some((c) => c.rerollAction === 'reroll')).toBe(false)
     expect(advise(0).rerollAdvice?.shouldReroll).toBe(false)
     cards[1].hasConflict = true

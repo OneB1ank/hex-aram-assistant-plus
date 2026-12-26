@@ -56,7 +56,17 @@ export function enemyPurchaseNote(
         !ctx.team.allyAntiHealNames.length
       )
     })
-    if (response) return note + ' · 应对 ' + bundle.items[response.itemId].name
+    if (response) {
+      const reason =
+        response.itemId === '6695'
+          ? '破盾'
+          : ANTI_HEAL.has(response.itemId)
+            ? '压回复'
+            : pen === 'voidpen'
+              ? '穿魔抗'
+              : '穿护甲'
+      return note + ' · 应对 ' + bundle.items[response.itemId].name + '（' + reason + '）'
+    }
     latest ??= note
   }
   return latest

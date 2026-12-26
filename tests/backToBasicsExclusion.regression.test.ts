@@ -87,6 +87,13 @@ describe('Back to Basics (回归基本功) ultimate-dependent exclusions', () =>
         myHeroId: '238',
         pickedAugmentIds: ['1004'],
         candidateAugmentIds: ['3118', '1088', '1048'],
+        augmentSelection: {
+          phase: 'offered',
+          milestone: 7,
+          offerId: 'conflict',
+          candidateIds: ['3118', '1088', '1048'],
+          rerolls: { observed: 0, remaining: 2 }
+        },
         isDead: true
       }),
       '238'

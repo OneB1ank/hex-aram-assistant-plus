@@ -1,5 +1,5 @@
 {
-  "name": "hex-aram-assistant",
+  "name": "hex-aram-assistant-plus",
   "version": "1.1.4",
   "description": "HexBuddy Plus · 基于海斗军师的非官方修改版，提供海克斯大乱斗选卡联动与出装建议",
   "main": "./out/main/index.js",
@@ -78,8 +78,8 @@
     "vitest": "^5.1.2"
   },
   "build": {
-    "appId": "com.mikmyp.hexbuddy",
-    "productName": "HexBuddy",
+    "appId": "io.github.oneb1ank.hexbuddyplus",
+    "productName": "HexBuddyPlus",
     "icon": "resources/icon.png",
     "directories": {
       "output": "release"
@@ -118,7 +118,7 @@
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "shortcutName": "HexBuddy 海斗军师",
+      "shortcutName": "HexBuddy Plus 海斗军师",
       "artifactName": "${productName}-Setup-${version}.${ext}"
     },
     "portable": {

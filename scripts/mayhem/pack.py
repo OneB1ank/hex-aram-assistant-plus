@@ -8,6 +8,7 @@ from itertools import chain
 from pathlib import Path
 import struct
 
+import resg
 from catalog import catalog_counts, overview_boots, purchase_catalog
 from collect import ROOT, roster
 from compact import normalize_hero, compare_bands
@@ -72,6 +73,7 @@ def build(args):
         raise ValueError('use a separate .hbm output for partial builds')
     cache = PublicCache(args.cache)
     kit, pearl, hexd = manifests(cache, seed)
+    archive = resg.archive(args.resg, seed) if args.resg else None
 
     def band(key):
         return tuple(band_table(cache, hexd, key, table) for table in ('heroes', 'hero_augments'))
@@ -85,6 +87,10 @@ def build(args):
                 'sources': ['https://aramkit.cn/', 'https://aramgg.com/',
                             'https://github.com/pearljamx/league-assistant-cn/tree/aramgg-data',
                             'https://github.com/czgreat/aramhex-data']}
+
+    if archive:
+        metadata.update(resgDate=resg.DATE, resgDigest=resg.DIGEST)
+        metadata['sources'].extend(['https://resg.top/', resg.URL])
 
     general_counts, augmented_counts, raw_counts = Counter(), Counter(), Counter()
 
@@ -109,6 +115,13 @@ def build(args):
                 raise ValueError('missing unconditioned purchase table')
             hero['routeBoots'] = overview_boots(hero['general'], general[1])
             summary = record_counts(hero)
+            if archive:
+                extra = resg.supplement(archive, seed, key)
+                hero['resg'] = extra
+                existing = {tuple(row[0]) for row in hero['pairs']}
+                summary['resgPairs'] = len(extra['pairs'])
+                summary['additionalPairs'] = sum(tuple(row[0]) not in existing for row in extra['pairs'])
+                summary['pairBuilds'] = sum(map(len, extra['equipment'].values()))
             counts.update(summary)
             coverage.update({name: 1 for name, value in summary.items() if value})
             if index % 10 == 0:
@@ -132,6 +145,7 @@ if __name__ == '__main__':
     tool = argparse.ArgumentParser(description=__doc__)
     tool.add_argument('--cache', type=Path, required=True)
     tool.add_argument('--output', type=Path)
+    tool.add_argument('--resg', type=Path, help='verified local ResG ZIP for 16.24')
     tool.add_argument('--report', type=Path)
     tool.add_argument('ids', nargs='+', help='numeric hero IDs, or roster')
     build(tool.parse_args())

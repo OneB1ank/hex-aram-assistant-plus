@@ -31,7 +31,7 @@ import { AppUpdateService, SETUP_INSTALLER_ARGS } from '../src/main/updater/upda
 
 let child: EventEmitter & { unref: ReturnType<typeof vi.fn>; kill: ReturnType<typeof vi.fn> }
 let updater: AppUpdateService
-const filePath = win32.join('C:\\', 'Temp', 'HexBuddy-Setup-1.0.5.exe')
+const filePath = win32.join('C:\\', 'Temp', 'HexBuddyPlus-Setup-1.0.5.exe')
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 6; i++) await Promise.resolve()
 }
@@ -49,7 +49,7 @@ beforeEach(() => {
   Object.assign(updater, {
     state: { ...updater.getState(), phase: 'downloaded', downloadedFilePath: filePath },
     selectedAsset: {
-      name: 'HexBuddy-Setup-1.0.5.exe',
+      name: 'HexBuddyPlus-Setup-1.0.5.exe',
       size: 123,
       browser_download_url: 'https://example.invalid/update.exe'
     }
@@ -204,12 +204,12 @@ describe('setup installer startup acknowledgement', () => {
 
 describe('portable manual replacement', () => {
   beforeEach(() => {
-    vi.stubEnv('PORTABLE_EXECUTABLE_FILE', win32.join('D:\\', 'HexBuddy.exe'))
+    vi.stubEnv('PORTABLE_EXECUTABLE_FILE', win32.join('D:\\', 'HexBuddyPlus.exe'))
     updater = new AppUpdateService()
     Object.assign(updater, {
       state: { ...updater.getState(), phase: 'downloaded', downloadedFilePath: filePath },
       selectedAsset: {
-        name: 'HexBuddy-Portable-1.0.5.exe',
+        name: 'HexBuddyPlus-Portable-1.0.5.exe',
         size: 123,
         browser_download_url: 'https://example.invalid/update.exe'
       }
@@ -220,7 +220,7 @@ describe('portable manual replacement', () => {
     const prepareQuit = vi.fn()
     await expect(updater.installDownloadedUpdate(prepareQuit)).resolves.toEqual({
       ok: true,
-      message: '新版本便携包已校验就绪并打开所在目录，请关闭当前 HexBuddy 后直接替换旧版文件。'
+      message: '新版本便携包已校验就绪并打开所在目录，请关闭当前 HexBuddy Plus 后直接替换旧版文件。'
     })
     expect(mocks.valid).toHaveBeenCalledWith(filePath, updater['selectedAsset'])
     expect(mocks.reveal).toHaveBeenCalledExactlyOnceWith(filePath)

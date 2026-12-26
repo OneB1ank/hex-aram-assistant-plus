@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { ArrowUpRight, ChevronDown, Search, X, Layers3 } from 'lucide-react'
 import { matchesSearchQuery } from '@shared/pinyin'
 import { mostPlayedSkill } from '@shared/mayhem'
@@ -153,6 +153,8 @@ export function MayhemExplorer({
   }
   const [query, setQuery] = useState('')
   const [round, setRound] = useState<Round>('1')
+  const [visibleCount, setVisibleCount] = useState(24)
+  useEffect(() => setVisibleCount(24), [data, selected])
   const [withCombos, setWithCombos] = useState(false)
   const [communityOpen, setCommunityOpen] = useState(false)
   const { combos, pinned } = useMemo(() => {
@@ -169,7 +171,7 @@ export function MayhemExplorer({
     return { combos: rows, pinned: pin >= 0 }
   }, [data, selected, initialCards])
   const related = useMemo(
-    () => new Set([...data.pairs, ...data.trios].flatMap((r) => r[0])),
+    () => new Set([...data.pairs, ...(data.resg?.pairs ?? []), ...data.trios].flatMap((r) => r[0])),
     [data]
   )
   const available = useMemo(() => new Set(combos.flatMap((combo) => combo.ids)), [combos])
@@ -403,17 +405,17 @@ export function MayhemExplorer({
                   </div>
                   <small>{pinned ? '概览组合置顶' : '按场次排序'} · 组合胜率</small>
                 </div>
-                {combos.map(({ ids, games, rate, source }, i) => (
+                {combos.slice(0, visibleCount).map(({ ids, games, rate, source }, i) => (
                   <div
                     className="hb-row hb-combo-row"
                     aria-current={pinned && i === 0 ? true : undefined}
-                    key={ids.join('_')}
+                    key={source + ids.join('_')}
                   >
                     <small
                       title={
                         source === 'ARAMGG'
                           ? 'PEARLJAM HEX 收录的全球三卡样本'
-                          : 'ARAMKit 同英雄双卡样本'
+                          : source + ' 同英雄双卡样本'
                       }
                     >
                       {source}
@@ -422,12 +424,31 @@ export function MayhemExplorer({
                     <SampleLabel games={games} rate={rate} />
                   </div>
                 ))}
+                {visibleCount < combos.length && (
+                  <button
+                    type="button"
+                    className="hb-link"
+                    onClick={() => setVisibleCount((n) => n + 24)}
+                  >
+                    再看 {Math.min(combos.length - visibleCount, 24)} 组
+                  </button>
+                )}
+                {selected.length === 2 &&
+                  data.resg?.equipment[[...selected].sort().join('-')]?.map(([order, n, rate]) => (
+                    <div key={order.join('-')} className="hb-row hb-route-row">
+                      <span className="hb-route-label" title="同双卡持有的三件套，未验证购买次序">
+                        ResG 双卡
+                      </span>
+                      <ItemLine ids={order} items={items} ordered={false} compact />
+                      <SampleLabel games={n} rate={rate} />
+                    </div>
+                  ))}
                 {!combos.length && (
                   <p className="hb-blank">目前没有收录这组搭配，不能据此判断强弱。</p>
                 )}
                 <p className="hb-hint">
-                  双卡来自 ARAMKit，三卡来自 ARAMGG 全球样本（PEARLJAM
-                  HEX）。收录范围有限，各组场次可能重叠。
+                  双卡来自 ARAMKit{data.resg && ' 和 ResG（' + data.resg.date + '）'}，三卡来自
+                  ARAMGG 全球样本（PEARLJAM HEX）。收录范围有限，各组场次可能重叠。
                 </p>
               </section>
               {data.source.patch === '16.24' && data.source.mode === 'normal' && (

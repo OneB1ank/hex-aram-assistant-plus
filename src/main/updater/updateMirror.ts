@@ -91,9 +91,10 @@ export function parseMirrorReleaseManifest(
     if (
       !record(item) ||
       !isSafeReleaseAssetName(item.name) ||
-      ![`HexBuddy-Setup-${raw.version}.exe`, `HexBuddy-Portable-${raw.version}.exe`].includes(
-        item.name
-      ) ||
+      ![
+        `HexBuddyPlus-Setup-${raw.version}.exe`,
+        `HexBuddyPlus-Portable-${raw.version}.exe`
+      ].includes(item.name) ||
       names.has(item.name.toLowerCase()) ||
       !Number.isSafeInteger(item.size) ||
       typeof item.size !== 'number' ||

@@ -36,7 +36,7 @@ export function computeLocalTacticalAdvice(
     })
     state = {
       ...state,
-      currentGold: 0,
+      currentGold: options.drawerOpen && state.isDead ? state.currentGold : 0,
       allyPlayers: state.allyPlayers?.map(normalizePlayer),
       enemyPlayers: state.enemyPlayers.map(normalizePlayer),
       lastKillerHeroId: state.isDead ? state.lastKillerHeroId : null,
@@ -100,7 +100,14 @@ export function computeLocalTacticalAdvice(
     fountainRationale,
     counterItemIds
   } = showItems
-    ? planDynamicItems(bundle, state, guide, ctx, !options.forHud, !details)
+    ? planDynamicItems(
+        bundle,
+        state,
+        guide,
+        ctx,
+        !options.forHud || (details && shopping.status === 'ready'),
+        !details
+      )
     : {
         purchaseOptions: undefined,
         recommendedShoe: null,
@@ -173,12 +180,13 @@ export function computeLocalTacticalAdvice(
       spentSlots,
       upgradeFirst: upgrade,
       seenAugmentIds: state.seenAugmentIds,
+      round: currentAugmentStage(state),
       roundIds:
         referenceIds.length && bundle.mayhem
           ? new Set(
-              observationsFor(bundle, heroId)?.stages[currentAugmentStage(state)].map(
-                (row) => row[0]
-              )
+              observationsFor(bundle, heroId)
+                ?.stages[currentAugmentStage(state)].filter((row) => row[1] >= 500)
+                .map((row) => row[0])
             )
           : undefined
     }
@@ -220,6 +228,8 @@ export function computeLocalTacticalAdvice(
     recommendedShoe,
     immediateNextItem,
     fountainShopping,
+    goldUnavailable:
+      !!state.goldUnavailable || !Number.isFinite(state.currentGold) || state.currentGold < 0,
     fountainRationale,
     purchaseOptions,
     enemyPurchaseNote: details

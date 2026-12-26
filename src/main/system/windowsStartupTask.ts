@@ -7,8 +7,8 @@ import { app } from 'electron'
 import { logDiag } from '../logger/diagLogger'
 
 const run = promisify(execFile)
-const TASK_NAME_PREFIX = 'HexBuddyAutoStart'
-const SAFE_TASK_NAME = /^HexBuddyAutoStart-[a-f0-9]{12}$/
+const TASK_NAME_PREFIX = 'HexBuddyPlusAutoStart'
+const SAFE_TASK_NAME = /^HexBuddyPlusAutoStart-[a-f0-9]{12}$/
 const MISSING_TASK_PATTERN =
   /cannot find the (?:file|path)|does not exist|找不到指定的(?:文件|路径)|不存在/i
 const TASK_OPTIONS = { windowsHide: true, timeout: 5000, encoding: 'buffer' as const }

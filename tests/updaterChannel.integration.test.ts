@@ -34,10 +34,10 @@ const release = (version: string) => ({
   tag_name: `v${version}`,
   assets: [
     {
-      name: `HexBuddy-Setup-${version}.exe`,
+      name: `HexBuddyPlus-Setup-${version}.exe`,
       size: packageBytes.length,
       digest,
-      browser_download_url: `https://github.com/mik-myp/hex-aram-assistant/releases/download/v${version}/HexBuddy-Setup-${version}.exe`
+      browser_download_url: `https://github.com/OneB1ank/hex-aram-assistant-plus/releases/download/v${version}/HexBuddyPlus-Setup-${version}.exe`
     }
   ]
 })
@@ -99,7 +99,7 @@ describe('updater channel isolation on Windows', () => {
       finishOpen()
       await Promise.all([downloading, switching])
     }
-    expect(await readdir(join(boundary.directory, 'hexbuddy-updates'))).toEqual([])
+    expect(await readdir(join(boundary.directory, 'hexbuddy-plus-updates'))).toEqual([])
     expect(updater.getState()).toMatchObject({ phase: 'idle', downloadedFilePath: null })
     expect(fetch).toHaveBeenCalledOnce()
   })

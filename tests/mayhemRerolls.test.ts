@@ -107,6 +107,15 @@ describe('reroll accounting', () => {
       evaluateRerollAdvice(seed, [], candidates, refs, 0).rerollAdvice?.estimate
     ).toBeUndefined()
   })
+  it('only projects one conditional replacement for unknown budgets or a first upgrade', () => {
+    const cards = [makeCard(silver[0], 19, 0), makeCard(silver[1], 15, 1)]
+    const refs = gold.slice(0, 7).map((id) => makeCard(id, 56))
+    const unknown = evaluateRerollAdvice(seed, [], cards, refs, undefined, { upgradeFirst: true })
+    expect(unknown.rerollAdvice?.summary).toContain('次数未知')
+    expect(unknown.rerollAdvice?.shouldReroll).toBe(false)
+    const two = evaluateRerollAdvice(seed, [], cards, refs, 2, { upgradeFirst: true })
+    expect(two.rerollAdvice?.suggestedRerollIds).toEqual([silver[1]])
+  })
   it('applies upgraded tiers only to a confirmed first roll and falls back on short pools', () => {
     const cards = [makeCard(silver[0], 19, 0), makeCard(silver[1], 15, 1)]
     const refs = [

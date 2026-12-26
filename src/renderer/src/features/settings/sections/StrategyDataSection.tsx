@@ -10,6 +10,7 @@ import type {
   ItemMeta,
   UserPreferences
 } from '@shared/types'
+import { MayhemPackageCard } from './MayhemPackageCard'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -185,6 +186,7 @@ export const StrategyDataSection: React.FC<StrategyDataSectionProps> = ({
           </Button>
         </CardFooter>
       </Card>
+      <MayhemPackageCard key={`${meta.patch}-${meta.seq}-${meta.activeBand}`} onNotify={onNotify} />
     </>
   )
 }

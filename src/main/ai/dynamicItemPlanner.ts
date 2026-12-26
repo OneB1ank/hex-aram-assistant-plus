@@ -37,7 +37,9 @@ export function planDynamicItems(
   const activeArchetype = guide?.archetypes.find((a) => a.id === state.selectedArchetypeId) ?? null
   const ownedSet = new Set(state.currentItemIds)
   const eligible = createItemEligibility(bundle, state)
-  const gold = state.currentGold ?? 1400
+  const knownGold =
+    !state.goldUnavailable && Number.isFinite(state.currentGold) && state.currentGold >= 0
+  const gold = knownGold ? Math.floor(state.currentGold) : 0
 
   const isEffectiveAp = ctx.effectiveStyle === 'AP' || ctx.effectiveStyle === 'SUPPORT'
   const customRoute = route.source !== 'hero-default' || route.style === 'AD_CASTER'
@@ -427,7 +429,7 @@ export function planDynamicItems(
       !requiredIds.includes(row.itemId)
     ) {
       row.reason = purchaseReason(bundle, lead)
-      if (lead.augmentId) row.sourceTag = '海克斯变阵'
+      if (lead.augmentId || lead.pairIds) row.sourceTag = '海克斯变阵'
     }
     pushStep(row.itemId, row.sourceTag, row.reason)
   }
@@ -468,7 +470,7 @@ export function planDynamicItems(
         )[route.style]
       : undefined
   const fountainShopping =
-    includeFountainShopping && shoppingTarget
+    includeFountainShopping && shoppingTarget && knownGold
       ? planFountainSubItems(
           bundle,
           shoppingTarget.itemId,
@@ -487,13 +489,6 @@ export function planDynamicItems(
     antiHealTransition,
     control
   )
-
-  if (counterItemIds.length === 0 && immediateNextItem) {
-    counterItemIds.push({
-      itemId: immediateNextItem.itemId,
-      reason: immediateNextItem.reason
-    })
-  }
 
   return {
     purchaseOptions: purchaseOptions.length ? purchaseOptions : undefined,

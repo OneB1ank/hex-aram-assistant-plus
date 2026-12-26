@@ -46,8 +46,9 @@ export function buildGithubBugReportUrl(params: {
   diagnostics?: string
   title?: string
 }): string {
-  const base = 'https://github.com/mik-myp/hex-aram-assistant/issues/new?template=bug_report.yml'
-  const title = Array.from(sanitizeDiagnosticText(params.title ?? 'HexBuddy 问题反馈'))
+  const base =
+    'https://github.com/OneB1ank/hex-aram-assistant-plus/issues/new?template=bug_report.yml'
+  const title = Array.from(sanitizeDiagnosticText(params.title ?? 'HexBuddy Plus 问题反馈'))
     .slice(0, 100)
     .join('')
   const version = Array.from(sanitizeDiagnosticText(params.version ?? 'unknown'))

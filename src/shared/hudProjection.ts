@@ -52,6 +52,12 @@ export function buildHudStateProjectionKey(state: GameLiveState, hudDrawerOpen: 
     killer: state.isDead ? state.lastKillerHeroId : null,
     level: state.currentLevel,
     dead: state.isDead,
+    budget:
+      hudDrawerOpen && state.isDead && !hasHudOffer(state)
+        ? state.goldUnavailable
+          ? null
+          : Math.floor(state.currentGold)
+        : undefined,
     milestone: state.isAugmentMilestone,
     items: [...state.currentItemIds].sort(),
     acquisition: state.itemAcquisitionOrder,

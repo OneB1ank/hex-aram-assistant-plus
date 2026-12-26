@@ -54,7 +54,7 @@ describe('v1.0.6 diagnostics privacy and OCR mirror fallback', () => {
       diagnostics: 'puuid=private ' + '日志'.repeat(1800)
     })
     expect(url).toMatch(
-      /^https:\/\/github\.com\/mik-myp\/hex-aram-assistant\/issues\/new\?template=bug_report\.yml&/
+      /^https:\/\/github\.com\/OneB1ank\/hex-aram-assistant-plus\/issues\/new\?template=bug_report\.yml&/
     )
     expect(url.length).toBeLessThanOrEqual(1800)
     const decoded = decodeURIComponent(url)

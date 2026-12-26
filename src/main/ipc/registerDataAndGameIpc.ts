@@ -3,7 +3,7 @@ import {
   removeLiveAugmentPick,
   skipLiveAugmentConfirmation
 } from '../game/liveAugmentActions'
-import { ipcMain, screen } from 'electron'
+import { dialog, ipcMain, screen } from 'electron'
 import { withMayhemDescriptions } from '@shared/mayhemPatch'
 import type { AugmentOfferSlotIndex } from '@shared/types'
 import { withGuideSamples } from '../data/guideSamples'
@@ -71,6 +71,25 @@ export function registerDataAndGameplayIpc(): void {
     if (!diagnostic) return
     lastRenderDiagnosticAt = now
     logDiag('HUD-CHAMP', diagnostic)
+  })
+  ipcMain.handle('data:mayhem-extension', async (event, action: unknown) => {
+    if (event.sender !== runtime.mainWindow?.webContents) throw new Error('请在主窗口操作')
+    if (action === 'status') return syncService.extensionStatus()
+    if (action !== 'import' && action !== 'restore') throw new Error('未知扩展操作')
+    syncService.getBackgroundSyncSignal().throwIfAborted()
+    let filename: string | null = null
+    if (action === 'import') {
+      const result = await dialog.showOpenDialog({
+        title: '选择已核验的海克斯扩展包',
+        properties: ['openFile'],
+        filters: [{ name: 'HexBuddy Plus', extensions: ['hbm'] }]
+      })
+      if (result.canceled || !result.filePaths[0]) return syncService.extensionStatus()
+      filename = result.filePaths[0]
+    }
+    const status = await syncService.updateExtension(filename)
+    broadcastCatalogUpdated()
+    return status
   })
   ipcMain.handle('data:get-bootstrap', () => {
     const bundle = withMayhemDescriptions(syncService.getBundle())

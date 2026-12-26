@@ -32,12 +32,15 @@ const packageDir = resolve(
           root,
           'release',
           process.arch === 'x64' ? 'mac' : `mac-${process.arch}`,
-          'HexBuddy.app'
+          'HexBuddyPlus.app'
         )
       : join(root, 'release', 'win-unpacked'))
 )
 const resources = join(packageDir, ...(mac ? ['Contents', 'Resources'] : ['resources']))
-const executable = join(packageDir, ...(mac ? ['Contents', 'MacOS', 'HexBuddy'] : ['HexBuddy.exe']))
+const executable = join(
+  packageDir,
+  ...(mac ? ['Contents', 'MacOS', 'HexBuddyPlus'] : ['HexBuddyPlus.exe'])
+)
 const archive = join(resources, 'app.asar')
 const reportPath =
   customReportPath ||

@@ -15,6 +15,26 @@ const state = (owned: string[] = [], cards = ['1373']) =>
     isDead: true
   })
 describe('purchases with confirmed augments', () => {
+  it('requires both ResG partners and never infers purchase order from a three-item set', () => {
+    const b = mayhemFixture(seed)
+    b.mayhem.builds = {}
+    b.mayhem.resg = {
+      date: '2026-12-22',
+      singles: [],
+      pairs: [[['1373', '2087'], 2199, 0.7331]],
+      equipment: { '1373-2087': [[['4005', '3118', '4628'], 682, 0.7493]] }
+    }
+    expect(purchaseChoices(b, state(), '22', 'AP')).toEqual([])
+    const choices = purchaseChoices(b, state(['4005'], ['2087', '1373']), '22', 'AP')
+    expect(choices.some((v) => v.pairIds?.join('-') === '1373-2087' && v.games === 682)).toBe(true)
+    expect(choices.every((v) => !v.order && !v.position && v.itemId !== '4005')).toBe(true)
+    b.mayhem.builds = mayhemFixture(seed).mayhem.builds
+    expect(purchaseChoices(b, state([], ['2087', '1373']), '22', 'AP')[0]).toMatchObject({
+      itemId: '4005',
+      games: 119416,
+      order: ['4005', '3118', '4628']
+    })
+  })
   it('maps published utility orders to support builds and respects the chosen style', () => {
     const b = mayhemFixture(seed)
     b.mayhem.heroId = '16'

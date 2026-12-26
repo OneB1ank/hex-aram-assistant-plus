@@ -7,6 +7,8 @@ export interface NextAugment {
   kind: 'pair' | 'trio' | 'partial' | 'round'
   partner?: string
   focus?: string
+  resg?: boolean
+  trioContext?: { games: number; rate: number }
   games: number
   rate: number
 }
@@ -30,8 +32,8 @@ function supportAdjusted(row: NextAugment) {
   return (rate + k / 2 - Math.sqrt(k * (rate * (1 - rate) + k / 4))) / (1 + k)
 }
 
-function compare(a: NextAugment, b: NextAugment) {
-  if (a.games < 500 || b.games < 500) return b.games - a.games || a.id.localeCompare(b.id)
+function compare(a: NextAugment, b: NextAugment, mixed: boolean) {
+  if (mixed || a.games < 500 || b.games < 500) return b.games - a.games || a.id.localeCompare(b.id)
   return supportAdjusted(b) - supportAdjusted(a) || b.games - a.games || a.id.localeCompare(b.id)
 }
 
@@ -49,6 +51,17 @@ export function nextAugments(
   if (third && hardAugmentConflict([picked[0]], picked[1], data.source)) return []
 
   const candidates = new Map<string, NextAugment>()
+  const supported = [data.overall, data.trioSingles, data.resg?.singles ?? []].map(
+    (rows) => new Set(rows.filter(([, n]) => n >= 300).map(([id]) => id))
+  )
+  const strength = (row: NextAugment) => {
+    const trio = row.kind === 'trio'
+    const singles = supported[trio ? 1 : row.resg ? 2 : 0]
+    const calibrated = [row.id, ...(row.partner ? [row.partner] : selected)].every((id) =>
+      singles.has(id)
+    )
+    return Number(calibrated) + row.games / (row.games + (trio ? 1500 : 700))
+  }
   const consider = (row: NextAugment) => {
     const card = catalog[row.id]
     if (
@@ -61,29 +74,37 @@ export function nextAugments(
       return
     const prev = candidates.get(row.id)
     // Overlapping pairs cannot be added together or interpreted as a trio.
-    if (!prev || row.games > prev.games || (row.games === prev.games && row.rate < prev.rate)) {
-      const common = card.tags.find((tag) => tags[tag] && picked.some((p) => p.tags.includes(tag)))
-      candidates.set(row.id, { ...row, focus: common ? tags[common] : undefined })
+    if (prev) {
+      const difference = strength(row) - strength(prev)
+      if (difference < 0 || (difference === 0 && prev.kind === row.kind && row.rate >= prev.rate))
+        return
+      if (prev.kind === 'trio' && row.kind === 'partial') {
+        row.trioContext = { games: prev.games, rate: prev.rate }
+      } else if (prev.trioContext) row.trioContext = prev.trioContext
     }
+    const common = card.tags.find((tag) => tags[tag] && picked.some((p) => p.tags.includes(tag)))
+    candidates.set(row.id, { ...row, focus: common ? tags[common] : undefined })
   }
-  const collect = (rows: ComboObservation[], kind: 'pair' | 'trio' | 'partial') => {
+  const collect = (rows: ComboObservation[], kind: 'pair' | 'trio' | 'partial', resg = false) => {
     for (const [ids, games, rate] of rows) {
       if (ids.length !== (kind === 'trio' ? 3 : 2) || new Set(ids).size !== ids.length) continue
       const missing = ids.filter((id) => !selected.includes(id))
       if (missing.length !== 1) continue
       const partner = kind === 'partial' ? ids.find((id) => id !== missing[0]) : undefined
-      consider({ id: missing[0], kind, games, rate, partner })
+      consider({ id: missing[0], kind, games, rate, partner, resg })
     }
   }
-  // Only compare rows of one kind. The two sources use different populations.
   if (third) collect(data.trios, 'trio')
-  if (!candidates.size) collect(data.pairs, third ? 'partial' : 'pair')
+  collect(data.pairs, third ? 'partial' : 'pair')
+  if (data.resg) collect(data.resg.pairs, third ? 'partial' : 'pair', true)
   if (!candidates.size) {
     for (const [id, games, rate] of data.stages[third ? '3' : '2']) {
       if (games >= 500) consider({ id, kind: 'round', games, rate })
     }
   }
-  const ranked = [...candidates.values()].sort(compare)
+  const ranked = [...candidates.values()]
+  const mixed = ranked.some((v) => v.resg !== ranked[0].resg || v.kind !== ranked[0].kind)
+  ranked.sort((a, b) => compare(a, b, mixed))
   const shortlist = ranked.slice(0, 3)
   // Keep the leading two single cards. A matching tag can break a near tie for
   // the final slot, without changing a measured rate or implying synergy.

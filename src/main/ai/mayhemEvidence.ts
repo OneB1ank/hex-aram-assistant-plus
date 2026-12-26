@@ -2,6 +2,17 @@ import type { ComboObservation, MayhemObservations, Observation, Round } from '@
 import type { SeedBundle, SituationalAugmentEval } from '@shared/types'
 import type { PairEvidence } from './augmentPairEvidence'
 
+// A hero can have over a thousand pairs. Index once and release it with the hero's LRU entry.
+const pairTables = new WeakMap<ComboObservation[], Map<string, ComboObservation>>()
+function lookupPair(rows: ComboObservation[], a: string, b: string) {
+  let table = pairTables.get(rows)
+  if (!table) {
+    table = new Map(rows.map((row) => [row[0].join('-'), row]))
+    pairTables.set(rows, table)
+  }
+  return table.get(a < b ? a + '-' + b : b + '-' + a)
+}
+
 const singleTables = new WeakMap<Observation[], Map<string, Observation>>()
 
 function single(rows: Observation[], id: string) {
@@ -45,7 +56,7 @@ export function bandObservation(bundle: SeedBundle, heroId: string, id: string) 
   if (row) return { highGames: row[1], casualGames: row[2], highLift: row[3], casualLift: row[4] }
 }
 
-/** A triple replaces its overlapping pairs. Within a table prefer sample size, not peak win rate. */
+/** Pick one calibrated observation. An overlapping subset is context, never another vote. */
 export function jointObservation(
   bundle: SeedBundle,
   heroId: string,
@@ -54,51 +65,88 @@ export function jointObservation(
 ): PairEvidence | undefined {
   const data = observationsFor(bundle, heroId)
   if (!data || !partners.length) return
-  function strongestSample(rows: ComboObservation[]) {
-    let best: ComboObservation | undefined
-    for (const row of rows) {
-      const [ids, games, rate] = row
-      if (best && (games < best[1] || (games === best[1] && rate >= best[2]))) continue
-      if (ids.includes(id) && ids.every((k) => k === id || partners.some((a) => a.id === k)))
-        best = row
-    }
-    return best
+  type Match = {
+    sample: NonNullable<SituationalAugmentEval['comboSample']>
+    points: number
+    calibrated: boolean
+    reliability: number
   }
-  const triple = partners.length >= 2 ? strongestSample(data.trios) : undefined
-  const row = triple ?? strongestSample(data.pairs)
-  if (!row) return
-  const [ids, games, winRate] = row
-  const source = triple ? 'ARAMGG' : 'ARAMKit'
-  const label = triple ? '三卡' : '双卡'
-  const partnersText = ids
+  function choose(
+    best: Match | undefined,
+    row: ComboObservation,
+    triple: boolean,
+    resg = false
+  ): Match | undefined {
+    const [ids, games, winRate] = row
+    if (!ids.includes(id) || !ids.every((k) => k === id || partners.some((a) => a.id === k)))
+      return best
+    const singles = triple ? data!.trioSingles : resg ? data!.resg!.singles : data!.overall
+    const rates = ids.map((k) => single(singles, k))
+    const calibrated = rates.every((v) => v && v[1] >= 300)
+    const delta = calibrated ? winRate - Math.max(...rates.map((v) => v![2])) : 0
+    const reliability = games / (games + (triple ? 1500 : 700))
+    const points = Math.min(triple ? 1.6 : 2.4, Math.max(-1.6, delta * 32)) * reliability
+    if (best) {
+      if (best.calibrated !== calibrated) {
+        if (best.calibrated) return best
+      } else if (best.reliability !== reliability) {
+        if (best.reliability > reliability) return best
+      } else if (
+        best.sample.winRate < winRate ||
+        (best.sample.winRate === winRate && best.sample.ids.join(',') <= ids.join(','))
+      )
+        return best
+    }
+    return {
+      sample: {
+        ids,
+        games,
+        winRate,
+        source: triple ? 'ARAMGG' : resg ? 'ResG' : 'ARAMKit',
+        partial: ids.length < partners.length + 1
+      },
+      points,
+      calibrated,
+      reliability
+    }
+  }
+  let pair: Match | undefined
+  let trio: Match | undefined
+  for (const row of data.pairs) pair = choose(pair, row, false)
+  if (data.resg)
+    for (const partner of partners) {
+      const row = lookupPair(data.resg.pairs, id, partner.id)
+      if (row) pair = choose(pair, row, false, true)
+    }
+  if (partners.length >= 2) for (const row of data.trios) trio = choose(trio, row, true)
+  const primary =
+    !pair ||
+    (trio &&
+      (trio.calibrated !== pair.calibrated ? trio.calibrated : trio.reliability > pair.reliability))
+      ? trio
+      : pair
+  if (!primary) return
+  const other = primary === pair ? trio : pair
+  const { sample, points } = primary
+  const { ids, source, games, winRate } = sample
+  const label = ids.length === 3 ? '三卡' : '双卡'
+  const partnerNames = ids
     .filter((key) => key !== id)
     .map((key) => bundle.augments[key].name)
     .join('、')
-  const rows = triple ? data.trioSingles : data.overall
-  const rates = ids
-    .map((key) => single(rows, key))
-    .filter((v): v is Observation => Boolean(v && v[1] >= 300))
-  // Only selected combinations are published. Shrink towards zero and cap their influence.
-  // A cross-region rate must never be compared to the domestic hero prior.
-  const delta = rates.length === ids.length ? winRate - Math.max(...rates.map((r) => r[2])) : 0
-  const reliability = games / (games + (triple ? 1500 : 700))
-  const points = Math.min(triple ? 1.6 : 2.4, Math.max(-1.6, delta * 32)) * reliability
-  const highlight = points >= 0.8 && games >= 500
-  const sample: SituationalAugmentEval['comboSample'] = {
-    ids,
-    games,
-    winRate,
-    source,
-    partial: ids.length < partners.length + 1
-  }
-  const suffix = triple ? '全球样本' : '同英雄样本'
+  const opposed = other && other.sample.games >= 500 && other.points < 0
+  const highlight = points >= 0.8 && games >= 500 && !opposed
+  const extra = other
+    ? '；另有' + (other === trio ? '三卡' : '双卡') + other.sample.games + '场，仅展示'
+    : ''
+  const warning = !primary.calibrated ? '，单卡基准不足，未加分' : games < 500 ? '，小样本' : ''
   return {
     points,
     observed: true,
     sample,
-    reason: `${source} ${label} · 搭配${partnersText}，${games} 场，胜率 ${(winRate * 100).toFixed(2)}%（${suffix}）`,
+    secondary: other?.sample,
+    reason: `${source} ${label} · 搭配${partnerNames}，${games} 场，胜率 ${(winRate * 100).toFixed(2)}%${warning}${extra}`,
     comboName: highlight ? `${label}观测联动` : undefined,
-    // Identifying the sample's partners never grants the keep bonus.
-    partnerNames: partnersText
+    partnerNames
   }
 }

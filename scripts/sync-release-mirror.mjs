@@ -143,7 +143,7 @@ export function buildReleaseAssetPlan(
     throw new Error('Release manifest must contain two assets')
   }
   return ['Setup', 'Portable'].map((kind) => {
-    const name = 'HexBuddy-' + kind + '-' + manifest.version + '.exe'
+    const name = 'HexBuddyPlus-' + kind + '-' + manifest.version + '.exe'
     const asset = manifest.assets.find((row) => row.name === name)
     if (
       !asset ||

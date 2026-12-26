@@ -40,7 +40,7 @@ export const UpdateChannelSection: React.FC<UpdateChannelSectionProps> = ({
         <div>
           <CardTitle>软件更新渠道</CardTitle>
           <CardDescription>
-            默认仅接收正式版；预发布渠道同时接收正式版和 Beta / RC 中的较新版本。
+            只检查 HexBuddy Plus 的 GitHub 发布。默认接收正式版，也可选择 Beta 和 RC。
           </CardDescription>
         </div>
       </CardHeader>

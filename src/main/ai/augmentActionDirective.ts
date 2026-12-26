@@ -33,9 +33,9 @@ function conflictText(bundle: SeedBundle, id: string, ctx: GlobalMatchContext): 
 function situationalText(ev: SituationalAugmentEval): string | undefined {
   // A table citation is not an action. It already has its own line on the card.
   const reason = ev.situationReasons.find(
-    (line) => !/^(ARAMKit|ARAMGG|同英雄双卡平滑胜率|机制推断)/.test(line)
+    (line) => !/^(ARAMKit|ARAMGG|ResG|同英雄双卡平滑胜率|机制推断)/.test(line)
   )
-  if (!reason || /暂无有效|样本过少|基于同英雄/.test(reason)) return undefined
+  if (!reason || /暂无有效|样本过少|样本偏少|基于同英雄/.test(reason)) return undefined
   if (/敌方.*前排/.test(reason)) return '针对敌方前排'
   if (/缺少坦克|无坦克前排|前排/.test(reason)) return '补全队伍前排'
   if (/开团|先手/.test(reason)) return '补足团队开团能力'

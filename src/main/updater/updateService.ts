@@ -6,7 +6,6 @@ import { app, shell } from 'electron'
 import type { AppUpdateState, UpdateChannel } from '@shared/types'
 import { isValidUpdateAsset, publishedSha256 } from './updateIntegrity'
 import { downloadVerifiedFile } from './updateDownload'
-import { DEFAULT_CN_STATS_ENDPOINT } from '@shared/cnStatsEndpoint'
 import { buildMirrorDownloadUrls } from './updateMirror'
 import { orderUpdateDownloadSources, updateDownloadSourceLabel } from './updateSources'
 import { fetchLatestRelease, RELEASES_PAGE_URL } from './updateRelease'
@@ -126,7 +125,7 @@ export class AppUpdateService {
   private generation = 0
   private installing = false
 
-  constructor(private readonly getMirrorEndpoint: () => string = () => DEFAULT_CN_STATS_ENDPOINT) {
+  constructor(private readonly getMirrorEndpoint: () => string = () => '') {
     this.state = {
       phase: 'idle',
       currentVersion: typeof app?.getVersion === 'function' ? app.getVersion() : '0.0.0',
@@ -203,12 +202,12 @@ export class AppUpdateService {
 
   private async pruneStaleTempInstallers(keepPath?: string | null): Promise<void> {
     if (typeof readdir !== 'function') return
-    const tempDir = join(app.getPath('temp'), 'hexbuddy-updates')
+    const tempDir = join(app.getPath('temp'), 'hexbuddy-plus-updates')
     const keepNormalized = keepPath ? normalizedUpdatePath(keepPath) : null
     try {
       const entries = await readdir(tempDir)
       for (const name of entries) {
-        if (!/^HexBuddy-(?:Setup|Portable)-.+\.exe(?:\.part)?$/i.test(name)) continue
+        if (!/^HexBuddyPlus-(?:Setup|Portable)-.+\.exe(?:\.part)?$/i.test(name)) continue
         const fullPath = join(tempDir, name)
         if (keepNormalized && normalizedUpdatePath(fullPath) === keepNormalized) continue
         await rm(fullPath, { force: true }).catch(() => {})
@@ -225,7 +224,7 @@ export class AppUpdateService {
         directories.push(app.getPath('downloads'))
       } catch {}
     }
-    directories.push(join(app.getPath('temp'), 'hexbuddy-updates'))
+    directories.push(join(app.getPath('temp'), 'hexbuddy-plus-updates'))
     return [
       ...new Set(
         directories
@@ -251,7 +250,7 @@ export class AppUpdateService {
     try {
       const data = await fetchLatestRelease(
         this.getMirrorEndpoint(),
-        `HexBuddy/${this.state.currentVersion}`,
+        `HexBuddyPlus/${this.state.currentVersion}`,
         this.channel,
         controller.signal
       )
@@ -263,7 +262,8 @@ export class AppUpdateService {
       }
 
       const hasUpdate = compareSemver(latestVer, this.state.currentVersion) > 0
-      const matchedAsset = selectMatchingReleaseAsset(data.assets || [], this.state.isPortable)
+      const artifact = `HexBuddyPlus-${this.state.isPortable ? 'Portable' : 'Setup'}-${latestVer}.exe`
+      const matchedAsset = data.assets.find((asset) => asset.name === artifact) ?? null
 
       let existingVerifiedPath: string | null = null
       if (hasUpdate && matchedAsset) {
@@ -411,7 +411,7 @@ export class AppUpdateService {
         buildMirrorDownloadUrls(asset, asset.browser_download_url, endpoint),
         {
           expectedSize: asset.size,
-          userAgent: `HexBuddy/${this.state.currentVersion}`,
+          userAgent: `HexBuddyPlus/${this.state.currentVersion}`,
           signal: controller.signal
         }
       )
@@ -489,7 +489,7 @@ export class AppUpdateService {
       signal,
       allowSlowFallback,
       supportsRange,
-      userAgent: `HexBuddy/${this.state.currentVersion}`,
+      userAgent: `HexBuddyPlus/${this.state.currentVersion}`,
       onProgress: (transferred, total) => {
         if (signal.aborted) return
         const now = Date.now()
@@ -554,7 +554,8 @@ export class AppUpdateService {
         this.installing = false
         return {
           ok: true,
-          message: '新版本便携包已校验就绪并打开所在目录，请关闭当前 HexBuddy 后直接替换旧版文件。'
+          message:
+            '新版本便携包已校验就绪并打开所在目录，请关闭当前 HexBuddy Plus 后直接替换旧版文件。'
         }
       }
       installerChild = spawn(filePath, [...SETUP_INSTALLER_ARGS], {

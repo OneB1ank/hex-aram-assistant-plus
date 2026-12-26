@@ -43,6 +43,27 @@ export function purchaseChoices(
   const allowed = (id: string, planned?: readonly string[]) =>
     !ownsItemOrEvolution(bundle, local.currentItemIds, id) && eligible(id, planned)
   const cards = [...new Set(local.pickedAugmentIds)].filter((id) => data.builds[id]).reverse()
+  // ResG reports an item combination, without guaranteeing purchase chronology.
+  // Require a matching inventory and style. Never treat this as an ordered build.
+  if (data.resg && owned.length < 3) {
+    const picked = [...new Set(local.pickedAugmentIds)].sort()
+    for (const [index, first] of picked.entries()) {
+      for (const second of picked.slice(index + 1)) {
+        const pairIds = [first, second]
+        for (const [items, games, winRate] of data.resg.equipment[pairIds.join('-')] ?? []) {
+          if (
+            games < 500 ||
+            !owned.every((id) => items.some((k) => ownsItemOrEvolution(bundle, [id], k)))
+          )
+            continue
+          for (const itemId of items) {
+            if (allowed(itemId) && itemFitsStyle(bundle, itemId, style, true))
+              choices.push({ itemId, pairIds, games, winRate })
+          }
+        }
+      }
+    }
+  }
   for (const augmentId of [...cards, undefined]) {
     const rows = augmentId ? data.builds[augmentId] : data.general
     if (owned.length < 3) {
@@ -65,8 +86,9 @@ export function purchaseChoices(
   return choices
     .sort(
       (a, b) =>
-        Number(!!b.augmentId) - Number(!!a.augmentId) ||
+        Number(!!a.pairIds) - Number(!!b.pairIds) ||
         Number(!!b.order) - Number(!!a.order) ||
+        Number(!!b.augmentId) - Number(!!a.augmentId) ||
         b.games - a.games ||
         b.winRate - a.winRate
     )
@@ -79,6 +101,10 @@ export function purchaseChoices(
 }
 
 export function purchaseReason(bundle: SeedBundle, row: PurchaseChoice): string {
+  if (row.pairIds) {
+    const names = row.pairIds.map((id) => bundle.augments[id].name).join(' + ')
+    return `搭配${names} · 含此装备的三件套 · ${row.games} 场 · ResG，购买先后未知`
+  }
   const card = row.augmentId ? bundle.augments[row.augmentId]?.name : undefined
   const sample = row.order ? '前三件顺序' : `第 ${row.position} 件独立样本`
   return `${card ? '搭配' + card + ' · ' : ''}${sample} · ${row.games} 场 · ARAMKit`

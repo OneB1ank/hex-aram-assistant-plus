@@ -34,7 +34,17 @@ function fixture(): SeedBundle {
 function adviceFor(bundle: SeedBundle) {
   return computeLocalTacticalAdvice(
     bundle,
-    makeGameState({ myHeroId: '1', candidateAugmentIds: ['a', 'b'] }),
+    makeGameState({
+      myHeroId: '1',
+      candidateAugmentIds: ['a', 'b'],
+      augmentSelection: {
+        phase: 'offered',
+        milestone: 3,
+        offerId: 'first',
+        candidateIds: ['a', 'b'],
+        rerolls: { observed: 0, remaining: 2 }
+      }
+    }),
     '1'
   )
 }

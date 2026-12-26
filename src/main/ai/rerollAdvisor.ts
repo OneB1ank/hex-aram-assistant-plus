@@ -16,6 +16,7 @@ const LIMITATION =
   '仅按已收录、未见的参考卡等权估算一次刷新后的最佳推荐分变化。实际卡池与抽取概率未知，推荐分不能解释为胜率。'
 
 interface RerollContext {
+  round?: string
   spentSlots?: readonly number[]
   seenAugmentIds?: readonly string[]
   upgradeFirst?: boolean
@@ -226,7 +227,7 @@ export function evaluateRerollAdvice(
     )
   const directLock = best.rerollAction === 'keep' && reliable(best)
   const suggestedRerollIds = targets
-    .slice(0, saveLast || directLock ? 0 : (remaining ?? targets.length))
+    .slice(0, saveLast || directLock ? 0 : upgrade || remaining === undefined ? 1 : remaining)
     .map((c) => c.augmentId)
   for (const ev of targets) {
     if (!suggestedRerollIds.includes(ev.augmentId)) {
@@ -252,12 +253,14 @@ export function evaluateRerollAdvice(
           count: getReference(targetTier(suggested)).scores.length
         }
       : undefined
-  const shouldReroll = allWeak && suggestedRerollIds.length > 0
+  const shouldReroll = remaining !== undefined && allWeak && suggestedRerollIds.length > 0
   const weakest = targets[0] ?? best
   const weakestName = bundle.augments[weakest.augmentId]?.name || '较弱候选'
   let summary: string
   if (remaining === 0 || annotatedCandidates.every(used)) {
     summary = usable.length ? `刷新已用完，优先考虑【${bestName}】` : '刷新已用完，按机制取舍'
+  } else if (remaining === undefined && suggested) {
+    summary = `次数未知 · 若有刷新，先刷【${weakestName}】`
   } else if (saveLast) {
     summary = `保留最后一次，优先考虑【${bestName}】`
   } else if (remaining === 1 && suggestedRerollIds.length) {
@@ -292,6 +295,7 @@ export function evaluateRerollAdvice(
     annotatedCandidates,
     rerollAdvice: {
       basis: 'heuristic-ranking',
+      round: context.round,
       estimate,
       estimateBasis: (suggested ? getReference(targetTier(suggested)) : reference).inRound
         ? 'round'

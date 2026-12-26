@@ -12,7 +12,7 @@ import { parseMirrorReleaseManifest } from '../src/main/updater/updateMirror'
 const version = '0.9.4'
 const installer = Buffer.from('HexBuddy Setup test fixture\n')
 const portable = Buffer.from('HexBuddy Portable test fixture\n')
-const filenames = ['Setup', 'Portable'].map((kind) => `HexBuddy-${kind}-${version}.exe`)
+const filenames = ['Setup', 'Portable'].map((kind) => `HexBuddyPlus-${kind}-${version}.exe`)
 const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 let directory: string
 beforeEach(async () => {
@@ -42,7 +42,7 @@ describe('release manifest reproducible assets and atomic publication', () => {
       version,
       tag: 'v0.9.4',
       publishedAt: null,
-      releasePageUrl: 'https://github.com/mik-myp/hex-aram-assistant/releases/tag/v0.9.4',
+      releasePageUrl: 'https://github.com/OneB1ank/hex-aram-assistant-plus/releases/tag/v0.9.4',
       releaseNotes: '### ✨ 新增功能\n- 镜像清单测试样本。',
       assets: [
         { name: filenames[0], size: installer.length, sha256: digest(installer) },
@@ -77,7 +77,7 @@ describe('release manifest reproducible assets and atomic publication', () => {
     await writeFile(path.join(directory, 'latest.json'), 'stable manifest')
     await Promise.all(
       ['Setup', 'Portable'].map((kind) =>
-        writeFile(path.join(directory, `HexBuddy-${kind}-${prereleaseVersion}.exe`), installer)
+        writeFile(path.join(directory, `HexBuddyPlus-${kind}-${prereleaseVersion}.exe`), installer)
       )
     )
     const result = await generateReleaseManifest({
@@ -108,7 +108,7 @@ describe('release manifest reproducible assets and atomic publication', () => {
   it('refuses missing/mismatched artifacts and preserves the previous manifest', async () => {
     await writeFile(path.join(directory, 'latest.json'), 'previous')
     await rm(path.join(directory, filenames[1]))
-    await writeFile(path.join(directory, 'HexBuddy-Portable-0.9.3.exe'), portable)
+    await writeFile(path.join(directory, 'HexBuddyPlus-Portable-0.9.3.exe'), portable)
     await expect(
       generateReleaseManifest({ releaseDir: directory, version, changelogPath: null })
     ).rejects.toThrow('version mismatch')
@@ -149,7 +149,9 @@ describe('release manifest reproducible assets and atomic publication', () => {
     'uses path.win32 drive resolution, streams and atomic destination paths for %s',
     async (selectedVersion) => {
       const base = 'C:\\repo\\release'
-      const names = ['Setup', 'Portable'].map((kind) => `HexBuddy-${kind}-${selectedVersion}.exe`)
+      const names = ['Setup', 'Portable'].map(
+        (kind) => `HexBuddyPlus-${kind}-${selectedVersion}.exe`
+      )
       const manifestName = selectedVersion.includes('-') ? 'prerelease.json' : 'latest.json'
       const target = path.win32.join('C:\\repo\\public\\downloads', manifestName)
       const files = new Map<string, Buffer>(

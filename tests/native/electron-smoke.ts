@@ -49,6 +49,9 @@ const report = {
     '安装器执行与实际在线更新'
   ]
 }
+// Pin only the test renderer to CSS pixels. Windows at 150% rounds odd DIP
+// widths such as 1401 and 1501, so the exact breakpoint can never be reached.
+app.commandLine.appendSwitch('force-device-scale-factor', '1')
 let isolationDir = ''
 app.on('window-all-closed', () => {})
 const windows: BrowserWindow[] = []

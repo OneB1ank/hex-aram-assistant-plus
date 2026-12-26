@@ -39,6 +39,7 @@ export type RerollAction = 'keep' | 'consider' | 'reroll'
 
 export interface RerollOfferAdvice {
   basis: 'heuristic-ranking'
+  round?: string
   estimateBasis?: 'round' | 'all'
   estimate?: {
     augmentId: string
@@ -182,6 +183,7 @@ export interface SubItemBuyOption {
 
 export interface FountainShoppingPlan {
   targetItemId: string
+  currentGold?: number
   targetFullGold: number
   targetEffectiveCost: number
   targetGoldRemaining: number
@@ -197,10 +199,13 @@ export interface SituationalAugmentEval {
     ids: string[]
     games: number
     winRate: number
-    source: 'ARAMKit' | 'ARAMGG'
+    source: 'ARAMKit' | 'ARAMGG' | 'ResG'
     /** The sample covers only a subset of the picked cards. */
     partial?: boolean
   }
+  /** Context only. Never add games or scores across overlapping combinations. */
+  secondaryCombo?: SituationalAugmentEval['comboSample']
+  comparison?: string
   comboBasis?: 'mechanism' | 'estimated'
   funSignal?: { level: 'high' | 'medium'; label: string; reason: string }
   routeFitTag?: string
@@ -288,6 +293,7 @@ export interface TacticalAdvice {
   activeArchetypeId?: string | null
   recommendedShoe: { itemId: string; owned: boolean; reason: string } | null
   immediateNextItem: DynamicBuildStep | null
+  goldUnavailable?: boolean
   fountainShopping?: FountainShoppingPlan
   champSelectBrief?: ChampSelectBrief
   dynamicBuildPlan: DynamicBuildStep[]

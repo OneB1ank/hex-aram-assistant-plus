@@ -52,6 +52,7 @@ export function matchingCombos(data: MayhemGuide, selected: string[]) {
     selected.every((card) => ids.includes(card))
   const sources = [
     { rows: data.pairs, source: 'ARAMKit' as const },
+    { rows: data.resg?.pairs ?? [], source: 'ResG' as const },
     { rows: data.trios, source: 'ARAMGG' as const }
   ]
   return sources

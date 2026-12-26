@@ -4,7 +4,6 @@ import { uptime } from 'node:os'
 import { dirname, join } from 'node:path'
 import { app, type BrowserWindow, session, type Tray } from 'electron'
 import { withMayhemDescriptions } from '@shared/mayhemPatch'
-import { DEFAULT_CN_STATS_ENDPOINT } from '@shared/cnStatsEndpoint'
 import {
   DEFAULT_APP_SETTINGS,
   DEFAULT_USER_PREFERENCES,
@@ -47,9 +46,7 @@ import { perfTelemetry } from '../logger/perfTelemetry'
 import { createPickTracker } from '../game/augmentPickTracker'
 
 export const syncService = new DataSyncService()
-export const updateService = new AppUpdateService(
-  () => runtime.currentPrefs.cnStatsEndpoint ?? DEFAULT_CN_STATS_ENDPOINT
-)
+export const updateService = new AppUpdateService()
 
 export const runtime = {
   mainWindow: null as BrowserWindow | null,

@@ -42,7 +42,7 @@
         !Array.isArray(raw.assets) || raw.assets.length !== 2) return null
     const assets = []
     for (const kind of ['Setup', 'Portable']) {
-      const name = `HexBuddy-${kind}-${raw.version}.exe`
+      const name = `HexBuddyPlus-${kind}-${raw.version}.exe`
       const matches = raw.assets.filter(asset => record(asset) && asset.name === name)
       if (matches.length !== 1) return null
       const asset = matches[0]

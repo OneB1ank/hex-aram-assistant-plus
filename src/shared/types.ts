@@ -352,6 +352,7 @@ export interface GameLiveState {
   resistanceFocus?: ResistanceFocus
   currentLevel: number
   currentGold: number
+  goldUnavailable?: boolean
   isDead: boolean
   isAugmentMilestone: boolean
   currentItemIds: string[]

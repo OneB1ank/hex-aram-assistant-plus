@@ -21,6 +21,8 @@ export function buildHudAdviceRenderKey(
           ]),
           shield: advice.threatRadar.enemyShieldThreat,
           rationale: advice.fountainRationale,
+          budget: advice.fountainShopping,
+          missingGold: advice.goldUnavailable,
           enemyPurchase: advice.enemyPurchaseNote,
           purchases: advice.purchaseOptions,
           routes: advice.availableArchetypes

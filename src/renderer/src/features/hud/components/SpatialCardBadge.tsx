@@ -1,5 +1,5 @@
 import React from 'react'
-import { Crown, Dices, Sparkles } from 'lucide-react'
+import { Crown, Dices, Scale, Sparkles } from 'lucide-react'
 import type { AugmentMeta, HudDensityMode, OverlayOpacityMode, TacticalAdvice } from '@shared/types'
 
 interface SpatialCardBadgeProps {
@@ -10,6 +10,7 @@ interface SpatialCardBadgeProps {
   opacityMode: OverlayOpacityMode
   densityMode: HudDensityMode
   spent?: boolean
+  budgetUnknown?: boolean
 }
 
 function formatSampleTag(statistics: SpatialCardBadgeProps['ev']['statistics']): {
@@ -56,7 +57,7 @@ function observedLine(ev: SpatialCardBadgeProps['ev'], detailed: boolean) {
         {label}
         {small && <span className="text-amber-200"> · 小样本</span>}
       </span>
-      {detailed && <span className="text-[10px] text-slate-400">{combo?.source ?? 'ARAMKit'}</span>}
+      {detailed && <span className="text-[11px] text-slate-300">{combo?.source ?? 'ARAMKit'}</span>}
       <span className={'shrink-0 ml-auto ' + (small ? 'text-amber-200' : 'text-slate-300')}>
         {measuredGames(observation.games)}
       </span>
@@ -75,7 +76,8 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
   isTrap,
   opacityMode,
   densityMode,
-  spent = false
+  spent = false,
+  budgetUnknown = false
 }) => {
   isBest =
     isBest &&
@@ -137,14 +139,14 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
   return (
     <div
       data-hud-density={densityMode}
-      className={`w-full rounded-[10px] px-3 py-1.5 space-y-0.5 ${surfaceClass}`}
+      className={`w-full rounded-[10px] px-2 ${ev.secondaryCombo && ev.bandSample && detailed ? 'py-1 space-y-0' : 'py-1.5 space-y-0.5'} ${surfaceClass}`}
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-1">
         <div className="flex items-center gap-1.5 min-w-0">
           {!spent && ev.rerollAction === 'reroll' && !ev.referenceOnly ? (
             <span className="inline-flex items-center gap-1 rounded bg-amber-300/15 text-amber-200 px-1.5 py-0.5 text-[11px] font-bold shrink-0">
               <Dices className="w-3 h-3" />
-              建议重随
+              {budgetUnknown ? '有余再刷' : '建议重随'}
             </span>
           ) : isBest ? (
             <span className="px-1.5 py-0.5 rounded bg-[#0AC8B9] text-[#070B12] text-[11px] font-extrabold flex items-center gap-0.5 shrink-0 [text-shadow:none]">
@@ -171,10 +173,14 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
           {!spent && ev.referenceOnly && ev.rerollAction === 'reroll' && (
             <span className="px-1.5 py-0.5 rounded bg-amber-500/22 text-amber-300 border border-amber-400/40 text-[10px] font-bold flex items-center gap-0.5 shrink-0">
               <Dices className="w-2.5 h-2.5" />
-              建议重随
+              {budgetUnknown ? '有余再刷' : '建议重随'}
             </span>
           )}
-          <span className="text-[13.5px] font-bold text-[#F8FAFC] truncate">{meta.name}</span>
+          <span
+            className={`leading-5 font-bold text-[#F8FAFC] truncate ${meta.name.length >= 9 ? 'text-[14px]' : 'text-[15px]'}`}
+          >
+            {meta.name}
+          </span>
         </div>
 
         <div className="flex gap-1 items-baseline shrink-0">
@@ -191,6 +197,19 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
         </div>
       </div>
 
+      {ev.comparison && !isTrap && !ev.excluded && (
+        <div
+          data-hud-role="pick-comparison"
+          className={`flex items-center gap-1 text-[12px] leading-4 font-semibold ${isBest ? 'text-[#5CF2E5]' : 'text-slate-200'}`}
+        >
+          <Scale className="w-3 h-3 shrink-0" aria-hidden />
+          <span className="truncate">
+            {ev.rerollAction === 'reroll' && ev.isRecommendedPick
+              ? '同屏最高，仍低于同阶参考'
+              : ev.comparison}
+          </span>
+        </div>
+      )}
       {sample}
       <div className="flex items-center justify-between gap-1 min-w-0 text-[12px] leading-[18px]">
         {partner ? (
@@ -243,7 +262,7 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
       {detailed && (sample || ev.situationReasons[0] || ev.routePreview) && (
         <div
           data-hud-role="card-detail"
-          className="truncate text-[11px] leading-4 text-slate-300 border-t border-white/15 pt-0.5"
+          className="truncate text-[12px] leading-4 text-slate-200 border-t border-white/15 pt-0.5"
         >
           {sample && statistics ? (
             <>
@@ -258,6 +277,22 @@ export const SpatialCardBadge: React.FC<SpatialCardBadgeProps> = ({
                   </span>
                 )}
               </div>
+              {ev.secondaryCombo && (
+                <div
+                  className="flex justify-between gap-1 text-amber-200 tabular-nums"
+                  title="补充样本供参考，未叠加到推荐分"
+                >
+                  <span>
+                    {ev.secondaryCombo.ids.length === 3 ? '三卡' : '双卡'}参考{' '}
+                    {ev.secondaryCombo.source}
+                  </span>
+                  <span>
+                    {measuredGames(ev.secondaryCombo.games)}{' '}
+                    {(ev.secondaryCombo.winRate * 100).toFixed(1)}%
+                    {ev.secondaryCombo.games < 500 ? ' 小样本' : ''}
+                  </span>
+                </div>
+              )}
               {ev.bandSample && (
                 <div className="tabular-nums">
                   高分 {signed(ev.bandSample.highLift)} / 娱乐 {signed(ev.bandSample.casualLift)} 点

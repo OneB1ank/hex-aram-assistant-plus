@@ -13,9 +13,14 @@ export function PurchaseReference({
 }) {
   const item = items[choice.itemId]
   if (!item) return null
-  const basis = choice.order ? '三件顺序' : '第 ' + choice.position + ' 件'
-  const details =
-    choice.order?.map((k) => items[k]?.name).join(' → ') ?? '该购买位置的独立样本，鞋履也占一格'
+  const basis = choice.pairIds
+    ? '双卡三件套'
+    : choice.order
+      ? '三件顺序'
+      : '第 ' + choice.position + ' 件'
+  const details = choice.pairIds
+    ? '两张已选强化共同持有此三件套，先后未知'
+    : (choice.order?.map((k) => items[k]?.name).join(' → ') ?? '该购买位置的独立样本，鞋履也占一格')
   return (
     <div
       data-hud-role="purchase-observation"
@@ -23,11 +28,11 @@ export function PurchaseReference({
       className="flex justify-between items-center gap-1 text-[11px] leading-4 text-slate-300"
     >
       <span className="min-w-0 truncate">
-        {choice.augmentId ? '已选强化样本' : '本英雄样本'} ·{' '}
+        {choice.pairIds || choice.augmentId ? '已选强化样本' : '本英雄样本'} ·{' '}
         <b className="text-slate-100">{item.name}</b>
       </span>
       <span className="shrink-0">
-        {basis} · {choice.games.toLocaleString('zh-CN')} 场 · ARAMKit
+        {basis} · {choice.games.toLocaleString('zh-CN')} 场 · {choice.pairIds ? 'ResG' : 'ARAMKit'}
       </span>
     </div>
   )
@@ -52,9 +57,13 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
   const [routeError, setRouteError] = useState('')
   const [changingRoute, setChangingRoute] = useState(false)
   const routeLock = useRef(false)
-  const reference =
-    advice.purchaseOptions?.find((row) => row.itemId === advice.immediateNextItem?.itemId) ??
-    advice.purchaseOptions?.[0]
+  const target = advice.immediateNextItem ?? advice.dynamicBuildPlan.find((row) => !row.owned)
+  const reference = advice.purchaseOptions?.find((row) => row.itemId === target?.itemId)
+  const plan =
+    advice.shopping.status === 'ready' && advice.fountainShopping?.targetItemId === target?.itemId
+      ? advice.fountainShopping
+      : undefined
+  const credit = plan ? plan.targetFullGold - plan.targetEffectiveCost : 0
   const routes = advice.availableArchetypes?.filter((route) => route.isRealPath) ?? []
   const tags: { label: string; reason: string }[] = advice.dynamicBuildPlan
     .filter((step) => !step.owned && ['重伤克制', '打坦穿透', '防秒抗性'].includes(step.sourceTag))
@@ -96,15 +105,37 @@ export const HudFountainRoadmap: React.FC<HudFountainRoadmapProps> = ({
       className={`pointer-events-auto mt-1.5 w-[440px] max-w-[90vw] overflow-hidden overflow-y-auto rounded-lg border p-2.5 shadow-xl space-y-1.5 ${resolveFountainSurface(opacityMode)}`}
     >
       <HudFountainItemStrip advice={advice} items={items} />
+      {advice.shopping.status === 'ready' && target && advice.goldUnavailable && (
+        <div className="text-xs text-amber-200">金币未读到 · 仅显示路线</div>
+      )}
+      {plan && !advice.goldUnavailable && plan.targetEffectiveCost > 0 && (
+        <div
+          data-hud-role="buy-now"
+          className="flex items-center justify-between gap-2 text-xs leading-4 tabular-nums"
+        >
+          <span className="min-w-0 truncate font-bold text-[#5CF2E5]">
+            {plan.canCompleteNow
+              ? '可合成 · 付 ' + plan.targetEffectiveCost + ' 金'
+              : plan.recommendedComponents.length
+                ? '先买 ' + plan.recommendedComponents.map((v) => v.name + ' ' + v.cost).join(' + ')
+                : !plan.freeSlots && !credit
+                  ? '背包已满，先腾一格'
+                  : '还差 ' + plan.targetGoldRemaining + ' 金'}
+          </span>
+          <span className="shrink-0 text-slate-200">
+            {credit > 0 && '已抵 ' + credit + ' · '}持有 {plan.currentGold} 金
+          </span>
+        </div>
+      )}
       {reference && <PurchaseReference choice={reference} items={items} />}
       {advice.enemyPurchaseNote && (
-        <div className="truncate text-[10px] text-sky-200" data-hud-role="enemy-purchase">
+        <div className="text-xs leading-4 text-sky-200" data-hud-role="enemy-purchase">
           {advice.enemyPurchaseNote}
         </div>
       )}
       <div
         data-hud-role="fountain-key-tags"
-        className="flex h-6 min-w-0 items-center gap-1 overflow-hidden text-[11px] text-amber-200"
+        className="flex h-6 min-w-0 items-center gap-1 overflow-hidden text-[12px] text-amber-200"
       >
         {uniqueTags
           .filter((tag) => !advice.fountainRationale || tag.label.startsWith('铁砧'))

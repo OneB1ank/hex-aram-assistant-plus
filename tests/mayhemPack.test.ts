@@ -7,6 +7,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readSeedBundle } from './helpers/regressionFixtures'
 import { validChunk, validPurchases } from '../src/main/data/mayhemSchema'
 import { MayhemPack, mayhemLocation } from '../src/main/data/mayhemPack'
+import {
+  MayhemUpdates,
+  localMayhemFile,
+  newerEdition,
+  reviewedEdition
+} from '../src/main/data/mayhemUpdates'
 import { buildHeroDetailGuide } from '../src/main/data/synergyEngine'
 import { withGuideSamples } from '../src/main/data/guideSamples'
 
@@ -115,6 +121,57 @@ async function dataFile(
 }
 
 describe('Mayhem data pack', () => {
+  it('isolates extension data on Windows and rejects a rollback from any newer source', () => {
+    const folder = win32.join('D:\\', 'Plus', '本地数据')
+    expect(localMayhemFile(win32.join(folder, 'base.json'), win32)).toBe(
+      win32.join(folder, 'mayhem-local.hbm')
+    )
+    const source = {
+      ...reviewedEdition,
+      seq: 29,
+      mode: 'normal',
+      kitMatches: 49582740,
+      trioVersion: '16.24.5'
+    }
+    expect(newerEdition(source)).toBe(false)
+    expect(newerEdition({ ...source, resgDate: undefined })).toBe(true)
+    expect(newerEdition({ ...source, kitDate: '2026-12-25', resgDate: undefined })).toBe(false)
+  })
+  it('verifies before activation, rejects tampering and falls back after local damage', async () => {
+    const file = await dataFile()
+    const target = localMayhemFile(file)
+    const bytes = await readFile(file)
+    const digest = createHash('sha256').update(bytes).digest('hex')
+    const edition = {
+      ...reviewedEdition,
+      patch: seed.meta.patch,
+      bytes: bytes.length,
+      heroes: 1,
+      sha256: digest
+    }
+    const updates = new MayhemUpdates(target, undefined, edition)
+    expect(updates.status(seed)).toMatchObject({ active: 'none', available: true })
+    const signal = new AbortController().signal
+    await expect(updates.install(file, seed, AbortSignal.abort())).rejects.toThrow()
+    await updates.install(file, seed, signal)
+    expect(updates.status(seed)).toMatchObject({ active: 'local', available: false, heroes: 1 })
+    await expect(updates.install(file, seed, signal)).rejects.toThrow()
+    const reload = new MayhemUpdates(target, undefined, edition)
+    await reload.load()
+    expect(reload.status(seed).active).toBe('local')
+    expect(reload.status({ ...seed, meta: { ...seed.meta, patch: '99.1' } }).active).toBe('none')
+    bytes[bytes.length - 1] ^= 1
+    await writeFile(target, bytes)
+    const fallback = new MayhemUpdates(target, await openPack(file), edition)
+    await fallback.load()
+    expect(fallback.status(seed)).toMatchObject({ active: 'bundled', canRestore: true })
+    await fallback.restore()
+    expect(fallback.status(seed).canRestore).toBe(false)
+    await writeFile(file, bytes)
+    await expect(fallback.install(file, seed, signal)).rejects.toThrow('SHA-256')
+    expect(fallback.status(seed).active).toBe('bundled')
+    await expect(readFile(target)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
   it('allows three or four distinct stances for Udyr only', () => {
     const valid = (heroId: string, order: string) =>
       validChunk({ ...sample, heroId, skills: [[order, 321154, 0.52, 0.1452]] }, heroId, seed)

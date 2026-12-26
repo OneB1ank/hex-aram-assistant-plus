@@ -19,8 +19,8 @@ import { AppUpdateService } from '../src/main/updater/updateService'
 const origin = 'https://hex.vectio.cc'
 const bytes = Buffer.from('signed-and-verified-windows-package')
 const sha256 = createHash('sha256').update(bytes).digest('hex')
-const name = 'HexBuddy-Setup-1.0.0.exe'
-const githubUrl = `https://github.com/mik-myp/hex-aram-assistant/releases/download/v1.0.0/${name}`
+const name = 'HexBuddyPlus-Setup-1.0.0.exe'
+const githubUrl = `https://github.com/OneB1ank/hex-aram-assistant-plus/releases/download/v1.0.0/${name}`
 const asset = {
   name,
   size: bytes.length,
@@ -70,8 +70,8 @@ describe('mirror manifest zero-trust boundary', () => {
     '../Setup.exe',
     '..\\Setup.exe',
     'C:\\Setup.exe',
-    'HexBuddy-Setup-1.0.0.exe:ads',
-    'HexBuddy-Setup-0.9.4.exe',
+    'HexBuddyPlus-Setup-1.0.0.exe:ads',
+    'HexBuddyPlus-Setup-0.9.4.exe',
     'unrelated.exe',
     '%2e%2e.exe'
   ])('rejects unsafe or version-mismatched filename %s', (badName) => {
@@ -182,7 +182,7 @@ describe('mirror candidate order and bounded manifest transport', () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout')
     const fetchMock = vi.fn(async () => Response.json(manifest()))
     vi.stubGlobal('fetch', fetchMock)
-    expect(await fetchMirrorLatestManifest(origin, 'HexBuddy/test')).toEqual(manifest())
+    expect(await fetchMirrorLatestManifest(origin, 'HexBuddyPlus/test')).toEqual(manifest())
     expect(timeout).toHaveBeenCalledWith(8000)
     expect(fetchMock).toHaveBeenCalledWith(
       `${origin}/downloads/latest.json`,
@@ -190,7 +190,7 @@ describe('mirror candidate order and bounded manifest transport', () => {
         redirect: 'error',
         credentials: 'omit',
         signal: expect.any(AbortSignal),
-        headers: { Accept: 'application/json', 'User-Agent': 'HexBuddy/test' }
+        headers: { Accept: 'application/json', 'User-Agent': 'HexBuddyPlus/test' }
       })
     )
   })
@@ -251,7 +251,17 @@ describe('mirror candidate order and bounded manifest transport', () => {
 })
 
 describe('updater source fallback with actual disk integrity checks', () => {
+  it('keeps the default Plus channel independent from the statistics service', async () => {
+    const request = vi.fn(async () => new Response(null, { status: 404 }))
+    vi.stubGlobal('fetch', request)
+    await new AppUpdateService().checkForUpdates()
+    expect(request.mock.calls.map((args: unknown[]) => args[0])).toEqual([
+      'https://api.github.com/repos/OneB1ank/hex-aram-assistant-plus/releases/latest',
+      'https://github.com/OneB1ank/hex-aram-assistant-plus/releases/latest'
+    ])
+  })
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  const withMirror = () => new AppUpdateService(() => origin)
   beforeEach(async () => {
     Object.defineProperty(process, 'platform', { ...platform, value: 'win32' })
     paths.temp = await mkdtemp(join(tmpdir(), 'hexbuddy-mirror-'))
@@ -274,7 +284,7 @@ describe('updater source fallback with actual disk integrity checks', () => {
         throw new Error(`unexpected fallback ${url}`)
       })
       vi.stubGlobal('fetch', fetchMock)
-      const state = await new AppUpdateService().checkForUpdates()
+      const state = await withMirror().checkForUpdates()
       expect(state).toMatchObject({
         phase: 'available',
         latestVersion: '1.0.0',
@@ -309,13 +319,13 @@ describe('updater source fallback with actual disk integrity checks', () => {
         return Response.json({ tag_name: 'v1.0.0', assets: [asset] })
       if (url === `${origin}/downloads/${name}`) return new Response(Buffer.alloc(bytes.length))
       if (url === githubUrl) {
-        expect(await readdir(join(paths.temp, 'hexbuddy-updates'))).toEqual([])
+        expect(await readdir(join(paths.temp, 'hexbuddy-plus-updates'))).toEqual([])
         return new Response(bytes)
       }
       throw new Error('third-party source should not be needed')
     })
     vi.stubGlobal('fetch', fetchMock)
-    const service = new AppUpdateService()
+    const service = withMirror()
     const verify = vi.spyOn(
       service as unknown as { streamAndVerifyFile: (...args: unknown[]) => Promise<void> },
       'streamAndVerifyFile'
@@ -329,7 +339,7 @@ describe('updater source fallback with actual disk integrity checks', () => {
       transferredBytes: bytes.length
     })
     expect(await readFile(state.downloadedFilePath!)).toEqual(bytes)
-    expect(await readdir(join(paths.temp, 'hexbuddy-updates'))).toEqual([name])
+    expect(await readdir(join(paths.temp, 'hexbuddy-plus-updates'))).toEqual([name])
     expect(fetchMock.mock.calls.map(([url]) => url).slice(1)).toEqual([
       `${origin}/downloads/${name}`,
       githubUrl
@@ -346,7 +356,7 @@ describe('updater source fallback with actual disk integrity checks', () => {
             : new Response(url.startsWith(origin) ? badBytes : bytes)
         )
       )
-      const service = new AppUpdateService()
+      const service = withMirror()
       await service.checkForUpdates()
       expect((await service.downloadUpdate()).phase).toBe('downloaded')
     }
@@ -362,7 +372,7 @@ describe('updater source fallback with actual disk integrity checks', () => {
             : new Response(bytes)
       )
     )
-    const service = new AppUpdateService()
+    const service = withMirror()
     await service.checkForUpdates()
     const state = await service.downloadUpdate()
     await writeFile(state.downloadedFilePath!, Buffer.alloc(bytes.length))
@@ -375,7 +385,7 @@ describe('updater source fallback with actual disk integrity checks', () => {
       if (options?.method === 'HEAD') {
         const response = new Response(null)
         Object.defineProperty(response, 'url', {
-          value: 'https://github.com/mik-myp/hex-aram-assistant/releases/tag/v1.0.0'
+          value: 'https://github.com/OneB1ank/hex-aram-assistant-plus/releases/tag/v1.0.0'
         })
         return response
       }
@@ -383,15 +393,15 @@ describe('updater source fallback with actual disk integrity checks', () => {
       return new Response(null, { status: 403 })
     })
     vi.stubGlobal('fetch', fetchMock)
-    const service = new AppUpdateService()
+    const service = withMirror()
     expect(await service.checkForUpdates()).toMatchObject({
       phase: 'available',
       hasVerifiedDigest: false
     })
     expect(fetchMock.mock.calls.slice(0, 3).map(([url]) => url)).toEqual([
-      'https://api.github.com/repos/mik-myp/hex-aram-assistant/releases/latest',
+      'https://api.github.com/repos/OneB1ank/hex-aram-assistant-plus/releases/latest',
       `${origin}/downloads/latest.json`,
-      'https://github.com/mik-myp/hex-aram-assistant/releases/latest'
+      'https://github.com/OneB1ank/hex-aram-assistant-plus/releases/latest'
     ])
     expect((await service.downloadUpdate()).phase).toBe('error')
     expect(fetchMock.mock.calls.some(([url]) => url.endsWith('.exe'))).toBe(false)

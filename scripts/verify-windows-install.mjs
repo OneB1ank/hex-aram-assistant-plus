@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -52,24 +52,26 @@ function installedManifest() {
 
 try {
   await mkdir(reportDir, { recursive: true })
-  // Pinned to the published v0.5.2 asset and its GitHub SHA-256, not a mutable latest release.
-  const baselinePath = join(temporary, 'HexBuddy-Setup-0.5.2.exe')
-  const response = await fetch(
-    'https://github.com/mik-myp/hex-aram-assistant/releases/download/v0.5.2/HexBuddy-Setup-0.5.2.exe',
-    { signal: AbortSignal.timeout(120_000) }
-  )
-  assert.ok(response.ok, `Baseline download failed: HTTP ${response.status}`)
-  const baseline = Buffer.from(await response.arrayBuffer())
-  assert.equal(baseline.length, 106428484)
-  assert.equal(
-    createHash('sha256').update(baseline).digest('hex'),
-    'b63047dd35b72f9e4c61aac9b378709696d5a98596a6c8310addbe289988a99a'
-  )
-  await writeFile(baselinePath, baseline)
+  // Build an older Plus NSIS package on this isolated runner. Never install the upstream app.
+  const baselineVersion = '0.0.1'
+  const baselineDir = join(temporary, 'baseline')
+  const { build, Platform, Arch } = require('electron-builder')
+  await build({
+    targets: Platform.WINDOWS.createTarget(['nsis'], Arch.x64),
+    publish: 'never',
+    projectDir: root,
+    config: {
+      ...manifest.build,
+      directories: { ...manifest.build.directories, output: baselineDir },
+      extraMetadata: { version: baselineVersion }
+    }
+  })
+  const baselinePath = join(baselineDir, `HexBuddyPlus-Setup-${baselineVersion}.exe`)
   await run(baselinePath, ['/S', `/D=${installDir}`])
   const old = installedManifest()
-  assert.equal(old.version, '0.5.2')
-  checks.push({ name: 'published 0.5.2 installer verified and installed', status: 'passed' })
+  assert.equal(old.name, manifest.name)
+  assert.equal(old.version, baselineVersion)
+  checks.push({ name: 'isolated Plus baseline verified and installed', status: 'passed' })
 
   const appName = old.productName || old.name
   assert.ok(typeof appName === 'string' && appName !== '..' && basename(appName) === appName)
@@ -84,13 +86,13 @@ try {
   const marker = JSON.stringify({ hudScale: 1.15, onboardingDismissed: true })
   await writeFile(prefsPath, marker)
   prefsWritten = true
-  await run(join(root, 'release', `HexBuddy-Setup-${manifest.version}.exe`), [
+  await run(join(root, 'release', `HexBuddyPlus-Setup-${manifest.version}.exe`), [
     '/S',
     `/D=${installDir}`
   ])
   assert.equal(installedManifest().version, manifest.version)
   assert.equal(await readFile(prefsPath, 'utf8'), marker)
-  checks.push({ name: 'NSIS upgrade from 0.5.2 preserves the preference file', status: 'passed' })
+  checks.push({ name: 'Plus NSIS upgrade preserves the preference file', status: 'passed' })
   await run(process.execPath, [
     join(root, 'scripts', 'verify-packaged-app.mjs'),
     installDir,
@@ -115,7 +117,7 @@ try {
     require('node:fs').writeFileSync(${JSON.stringify(portableReport)}, JSON.stringify({runId:${JSON.stringify(runId)},version:${JSON.stringify(manifest.version)},platform:process.platform,arch:process.arch,electron:process.versions.electron}));
   `
   )
-  await run(join(root, 'release', `HexBuddy-Portable-${manifest.version}.exe`), [probe], {
+  await run(join(root, 'release', `HexBuddyPlus-Portable-${manifest.version}.exe`), [probe], {
     ...process.env,
     ELECTRON_RUN_AS_NODE: '1'
   })
