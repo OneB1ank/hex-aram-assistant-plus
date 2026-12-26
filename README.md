@@ -2,7 +2,7 @@
 
 基于 [mik-myp/hex-aram-assistant（HexBuddy 海斗军师）](https://github.com/mik-myp/hex-aram-assistant) 的非官方修改版，由 [OneB1ank](https://github.com/OneB1ank) 维护。感谢 mik-myp 和原项目贡献者。改版从 [v1.1.4 · bf99b3d](https://github.com/mik-myp/hex-aram-assistant/tree/bf99b3d546303d100cd4d52e1be88140fe6afb9c) 开始，源码在 [plus 分支](https://github.com/OneB1ank/hex-aram-assistant-plus/tree/plus)。公开版本以本仓库的发布记录为准。
 
-**Windows 10 / 11 x64 · 26.24 数据快照 · 源码版**　[修改版反馈](https://github.com/OneB1ank/hex-aram-assistant-plus/issues) · [数据说明](scripts/mayhem/README.md) · [上游项目文档](https://github.com/mik-myp/hex-aram-assistant/blob/bf99b3d546303d100cd4d52e1be88140fe6afb9c/README.md)
+**Windows 10 / 11 x64 · 26.24 数据快照 · [下载 v1.2.0](https://github.com/OneB1ank/hex-aram-assistant-plus/releases/tag/v1.2.0)**　[修改版反馈](https://github.com/OneB1ank/hex-aram-assistant-plus/issues) · [数据说明](scripts/mayhem/README.md) · [上游项目文档](https://github.com/mik-myp/hex-aram-assistant/blob/bf99b3d546303d100cd4d52e1be88140fe6afb9c/README.md)
 
 ## 已经拿了缩小引擎，下一张选什么？
 

@@ -1,6 +1,6 @@
 {
   "name": "hex-aram-assistant-plus",
-  "version": "1.1.4",
+  "version": "1.2.0",
   "description": "HexBuddy Plus · 基于海斗军师的非官方修改版，提供海克斯大乱斗选卡联动与出装建议",
   "main": "./out/main/index.js",
   "author": "OneB1ank",
