@@ -108,7 +108,7 @@ HexBuddy 仅交付 Windows（`win32`）安装包与便携版，因此**本地提
 - 更新渠道隔离：正式版最后原子替换 `latest.json`，预发布最后原子替换 `prerelease.json`，两者不得互相覆盖；Nginx / Caddy 必须同时允许这两个固定清单路径。两渠道的 EXE 均先核验字节数与 SHA-256，再发布对应清单。
 
 - SignPath 尚未启用自动签名。启用前需配置 SIGNPATH_API_TOKEN Secret，以及 SIGNPATH_ORGANIZATION_ID、SIGNPATH_PROJECT_SLUG、SIGNPATH_SIGNING_POLICY_SLUG 和可选 SIGNPATH_ARTIFACT_CONFIGURATION_SLUG Actions Variables；只允许版本标签触发的 GitHub-hosted windows-latest 构建提交签名请求。Committer、Reviewer、Approver 按 SECURITY.md 分离，Approver 不得批准自己的请求。
-- 发布工作流只发布到本仓库 GitHub Releases。标签必须指向已通过本仓库 `plus` 分支推送验证的同一提交。不得使用上游主线或手动运行结果替代。
+- 发布工作流只发布到本仓库 GitHub Releases。标签必须指向本仓库 `plus` 分支中已通过完整 Windows 验证的同一提交。只认可该提交最近一次 `push` 或 `workflow_dispatch` 验证结果。推送后如未生成任务，可用 `gh workflow run verify-desktop.yml --ref plus -R OneB1ank/hex-aram-assistant-plus` 启动同一流程。已验证的标签推送后如未自动打包，可在 Actions 手动选择该标签触发 `build-windows.yml`。分支、PR 验证或其他提交均不能替代。
 - 镜像、网站和统计服务均为独立手动任务，默认禁用。只有自行部署并复核独立目标、路径和凭据后才能启用相应仓库变量 `PLUS_ENABLE_MIRROR_DEPLOY`、`PLUS_ENABLE_SITE_DEPLOY`、`PLUS_ENABLE_CN_STATS_DEPLOY`。统计服务另需配置自有主机 `PLUS_CN_STATS_HOST`。不得使用上游主机或凭据。
 - 种子更新从 `plus` 手动发起，在单独的 `chore/plus-sync-seed-data` 分支提议变更。合并前检查统计版本、数据条款和 CI 结果。
 

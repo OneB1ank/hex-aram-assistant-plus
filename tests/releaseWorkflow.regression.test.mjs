@@ -224,11 +224,14 @@ describe('release workflow safety contracts', () => {
     expect(verifyWorkflow.on.pull_request.branches).toEqual(['plus'])
     const gate = steps[0]
     expect(workflow.permissions.actions).toBe('read')
-    expect(gate.run).toContain(
-      'verify-desktop.yml/runs?branch=plus&event=push&head_sha=$GITHUB_SHA'
-    )
+    expect(gate.run).toContain('verify-desktop.yml/runs?branch=plus&head_sha=$GITHUB_SHA')
     expect(gate.run).toContain('if [[ "$result" != success ]]')
     expect(gate.run).toContain('exit 1')
+    expect(workflow.on).toHaveProperty('workflow_dispatch')
+    expect(workflow.on.push.tags).toEqual(['v*'])
+    expect(gate.run).toContain('if [[ "$GITHUB_REF" != refs/tags/v* ]]')
+    expect(gate.run).toContain('select(.event == "push" or .event == "workflow_dispatch")')
+    expect(gate.run).toContain('.[0].conclusion')
     for (const name of ['sync-seed-data', 'sync-release-notes']) {
       const source = readFileSync(
         new URL('../.github/workflows/' + name + '.yml', import.meta.url),
