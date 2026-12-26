@@ -8,9 +8,9 @@ import {
   sanitizeUserPreferences
 } from '../src/shared/configSchema'
 
-describe('diagnostic reporting defaults, v9 migration, and opt-out', () => {
-  it('defaults to enabled and migrates older schemas (including false) to true', () => {
-    expect(DEFAULT_USER_PREFERENCES.enableAutomaticDiagnostics).toBe(true)
+describe('diagnostic reporting defaults, v10 migration, and opt-out', () => {
+  it('disables automatic reports for new, old and malformed preferences', () => {
+    expect(DEFAULT_USER_PREFERENCES.enableAutomaticDiagnostics).toBe(false)
     for (const value of [
       {},
       { enableCnStatsContribution: true },
@@ -19,7 +19,7 @@ describe('diagnostic reporting defaults, v9 migration, and opt-out', () => {
       { schemaVersion: 8, enableAutomaticDiagnostics: false },
       { schemaVersion: CURRENT_CONFIG_SCHEMA_VERSION, enableAutomaticDiagnostics: 'false' }
     ]) {
-      expect(sanitizeUserPreferences(value).enableAutomaticDiagnostics).toBe(true)
+      expect(sanitizeUserPreferences(value).enableAutomaticDiagnostics).toBe(false)
     }
   })
 

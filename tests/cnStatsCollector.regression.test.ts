@@ -57,17 +57,17 @@ async function setup(
 }
 const credentials = { port: '12345', token: 'PRIVATE-LCU-TOKEN' }
 describe('anonymous collection, game-phase silence and cancellation', () => {
-  it('respects explicit opt-out with zero fetch calls and zero match-history reads', async () => {
-    const { collector, fetcher, read } = await setup(false)
+  it('defaults to opt-out with zero fetch calls and zero match-history reads', async () => {
+    const { collector, fetcher, read } = await setup()
     collector.onPhase('Lobby', credentials)
     await collector.flush()
-    expect(DEFAULT_USER_PREFERENCES.enableCnStatsContribution).toBe(true)
+    expect(DEFAULT_USER_PREFERENCES.enableCnStatsContribution).toBe(false)
     expect(fetcher).not.toHaveBeenCalled()
     expect(read).not.toHaveBeenCalled()
     expect(collector.state.value.installId).toBe('')
   })
   it('backfills ten, persists only sanitized preview, and deduplicates across restarts', async () => {
-    const s = await setup()
+    const s = await setup(true)
     s.collector.onPhase('Lobby', credentials)
     await s.collector.flush()
     expect(s.read.mock.calls[0][1]).toContain('endIndex=10')
@@ -103,7 +103,7 @@ describe('anonymous collection, game-phase silence and cancellation', () => {
     expect(s.fetcher).toHaveBeenCalledTimes(2)
   })
   it('delays end-of-match collection six seconds, and does no collection during InProgress', async () => {
-    const s = await setup()
+    const s = await setup(true)
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     s.collector.onPhase('InProgress', credentials)
     const previous = { ...s.prefs }
@@ -121,7 +121,7 @@ describe('anonymous collection, game-phase silence and cancellation', () => {
   it.each(['ChampSelect', 'InProgress', 'Reconnect'])(
     'pauses default-enabled reads and uploads during %s',
     async (phase) => {
-      const s = await setup()
+      const s = await setup(true)
       s.collector.onPhase(phase, credentials)
       await s.collector.flush()
       expect(s.read).not.toHaveBeenCalled()
@@ -131,7 +131,7 @@ describe('anonymous collection, game-phase silence and cancellation', () => {
   it.each(['', 'http://stats.example.com', 'https://stats.example.invalid', 'file:///private'])(
     'never reads history or uploads with an invalid endpoint (%s) even when enabled by default',
     async (endpoint) => {
-      const s = await setup()
+      const s = await setup(true)
       s.prefs.cnStatsEndpoint = endpoint
       s.collector.onPhase('Lobby', credentials)
       await s.collector.flush()

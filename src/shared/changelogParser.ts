@@ -1,3 +1,4 @@
+import { APP_NAME } from './appBrand'
 export interface ParsedReleaseSection {
   heading: string
   tone: 'added' | 'improved' | 'fixed' | 'notes'
@@ -122,5 +123,5 @@ export function extractChangelogSection(changelogText: string, rawVersion: strin
   const unreleasedMatch = matchSection((h) => /^##\s+\[unreleased\]/i.test(h))
   if (unreleasedMatch) return unreleasedMatch
 
-  return `HexBuddy ${rawVersion || '新版本'} 发布（100% 纯只读安全模式）。`
+  return `${APP_NAME} ${rawVersion || '新版本'} 发布（100% 纯只读安全模式）。`
 }

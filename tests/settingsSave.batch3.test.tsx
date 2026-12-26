@@ -313,9 +313,9 @@ it('retains the contribution switch and has no bulk-disable-and-clean control', 
   expect(contribution).toBeDefined()
   ;(
     contribution as React.ReactElement<React.ComponentProps<typeof Switch>>
-  ).props.onCheckedChange?.(false, {} as never)
+  ).props.onCheckedChange?.(true, {} as never)
   await harness.flush(render)
-  expect(patch).toHaveBeenCalledWith({ enableCnStatsContribution: false })
+  expect(patch).toHaveBeenCalledWith({ enableCnStatsContribution: true })
   expect(mocks.clear).not.toHaveBeenCalled()
 })
 

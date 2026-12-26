@@ -220,6 +220,23 @@ describe('release workflow safety contracts', () => {
     const verifyWorkflow = load(
       readFileSync(new URL('../.github/workflows/verify-desktop.yml', import.meta.url), 'utf8')
     )
+    expect(verifyWorkflow.on.push.branches).toEqual(['plus'])
+    expect(verifyWorkflow.on.pull_request.branches).toEqual(['plus'])
+    const gate = steps[0]
+    expect(workflow.permissions.actions).toBe('read')
+    expect(gate.run).toContain(
+      'verify-desktop.yml/runs?branch=plus&event=push&head_sha=$GITHUB_SHA'
+    )
+    expect(gate.run).toContain('if [[ "$result" != success ]]')
+    expect(gate.run).toContain('exit 1')
+    for (const name of ['sync-seed-data', 'sync-release-notes']) {
+      const source = readFileSync(
+        new URL('../.github/workflows/' + name + '.yml', import.meta.url),
+        'utf8'
+      )
+      expect(load(source).jobs.sync.if).toContain('refs/heads/plus')
+      expect(source).not.toMatch(/\bmain\b/)
+    }
     expect(verifyWorkflow.jobs.verify['runs-on']).toBe('windows-latest')
     expect(verifyWorkflow.jobs.verify.strategy).toBeUndefined()
     const hook = readFileSync(new URL('../.githooks/pre-commit', import.meta.url), 'utf8')
@@ -257,10 +274,9 @@ describe('release workflow safety contracts', () => {
       expect(steps[artifact].with.path).toContain(
         'release/${{ steps.release_channel.outputs.manifestName }}'
       )
-      expect(mirror).toBeGreaterThan(publish)
-      expect(steps[mirror].shell).toBe('bash')
-      expect(steps[mirror].env.MSYS2_ENV_CONV_EXCL).toContain('MIRROR_DEPLOY_PATH')
-      expect(steps[mirror].env.MSYS_NO_PATHCONV).toBe('1')
+      expect(publish).toBeGreaterThan(artifact)
+      expect(mirror).toBe(-1)
+      expect(JSON.stringify(steps)).not.toMatch(/MIRROR_SSH|SITE_SSH|CN_STATS_SSH/)
       const mirrorScript = readFileSync(
         new URL('../scripts/sync-release-mirror.mjs', import.meta.url),
         'utf8'
@@ -370,19 +386,7 @@ describe('release workflow safety contracts', () => {
   })
   it('deploys static website files to a distinct root without touching downloads or service data', () => {
     const deploy = steps.find((step) => step.name === 'Deploy standalone website assets')
-    expect(deploy.run).toBe('node scripts/sync-release-site.mjs')
-    expect(deploy.env.SITE_DEPLOY_PATH).toContain('SITE_DEPLOY_PATH')
-    expect(deploy.env.SITE_SSH_KEY).toContain('SITE_SSH_KEY')
-    expect(deploy.env.MSYS2_ENV_CONV_EXCL).toContain('SITE_DEPLOY_PATH')
-    expect(deploy.env.MSYS2_ENV_CONV_EXCL).toContain('MIRROR_DEPLOY_PATH')
-    expect(deploy.env.MSYS_NO_PATHCONV).toBe('1')
-    expect(deploy.if).toBe("always() && steps.publish_release.outcome == 'success'")
-    expect(steps.indexOf(deploy)).toBeGreaterThan(
-      steps.findIndex((step) => step.uses?.startsWith('softprops/action-gh-release@'))
-    )
-    expect(
-      steps.find((step) => step.name === 'Publish GitHub release for selected channel').id
-    ).toBe('publish_release')
+    expect(deploy).toBeUndefined()
     expect(getMissingSiteSecrets({})).toEqual([
       'SITE_SSH_HOST',
       'SITE_SSH_USER',
@@ -458,9 +462,10 @@ describe('release workflow safety contracts', () => {
     const manual = load(
       readFileSync(new URL('../.github/workflows/deploy-site.yml', import.meta.url), 'utf8')
     )
-    expect(manual.jobs.deploy.if).toContain('refs/heads/main')
-    expect(manual.jobs.deploy.steps.find((step) => step.name === 'Checkout main').with.ref).toBe(
-      'main'
+    expect(manual.jobs.deploy.if).toContain("vars.PLUS_ENABLE_SITE_DEPLOY == 'true'")
+    expect(manual.jobs.deploy.if).toContain('refs/heads/plus')
+    expect(manual.jobs.deploy.steps.find((step) => step.name === 'Checkout plus').with.ref).toBe(
+      'plus'
     )
     const manualSiteDeploy = manual.jobs.deploy.steps.find(
       (step) => step.name === 'Deploy standalone website assets'
@@ -479,10 +484,11 @@ describe('release workflow safety contracts', () => {
     const manualMirror = load(
       readFileSync(new URL('../.github/workflows/sync-mirror.yml', import.meta.url), 'utf8')
     )
-    expect(manualMirror.jobs.sync.if).toContain('refs/heads/main')
+    expect(manualMirror.jobs.sync.if).toContain("vars.PLUS_ENABLE_MIRROR_DEPLOY == 'true'")
+    expect(manualMirror.jobs.sync.if).toContain('refs/heads/plus')
     expect(
-      manualMirror.jobs.sync.steps.find((step) => step.name === 'Checkout main').with.ref
-    ).toBe('main')
+      manualMirror.jobs.sync.steps.find((step) => step.name === 'Checkout plus').with.ref
+    ).toBe('plus')
     const manualMirrorSync = manualMirror.jobs.sync.steps.find(
       (step) => step.name === 'Sync verified release to download mirror'
     )
@@ -496,7 +502,7 @@ describe('release workflow safety contracts', () => {
     )
     expect(deploy.jobs.verify['runs-on']).toBe('windows-latest')
     expect(deploy.jobs.deploy.needs).toBe('verify')
-    expect(deploy.jobs.deploy.if).toContain('refs/heads/main')
+    expect(deploy.jobs.deploy.if).toContain('refs/heads/plus')
     const deployScript = deploy.jobs.deploy.steps.find(
       (step) => step.name === 'Deploy over pinned SSH'
     ).run
@@ -514,13 +520,15 @@ describe('release workflow safety contracts', () => {
     expect(deployScript).toContain(
       'trap \'rm -f "$key_path" "$known_hosts_path" "$archive_path"\' EXIT'
     )
-    expect(deploy.on.push.paths).toContain('scripts/hexbuddy-cn-stats-deploy-dispatch.sh')
+    expect(deploy.on.push).toBeUndefined()
+    expect(deploy.jobs.deploy.if).toContain("vars.PLUS_ENABLE_CN_STATS_DEPLOY == 'true'")
     const deployEnvironment = deploy.jobs.deploy.steps.find(
       (step) => step.name === 'Deploy over pinned SSH'
     ).env
     expect(
       Object.values(deployEnvironment).filter((value) => String(value).includes('secrets.'))
     ).toHaveLength(2)
+    expect(deployEnvironment.CN_STATS_SSH_HOST).toContain('vars.PLUS_CN_STATS_HOST')
     expect(deployEnvironment.CN_STATS_SSH_USER).toBe('hexbuddy-cn-deploy')
     expect(deployEnvironment.CN_STATS_DEPLOY_MODE).toBe('systemd')
     const dispatcher = readFileSync(

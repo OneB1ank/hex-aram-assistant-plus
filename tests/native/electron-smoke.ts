@@ -228,13 +228,15 @@ async function run(): Promise<void> {
       }
     }
   )
-  await check('CN stats privacy UI defaults, opt-out and preview through real IPC', async () => {
-    await evaluate(main, "document.querySelector('[role=tab][aria-label=助手设置]').click()")
-    await waitFor(main, "document.body.innerText.includes('助手设置中心')")
-    const selector = "[role=switch][aria-label='匿名贡献我的海斗对局统计']"
-    await evaluate(
-      main,
-      `(() => {
+  await check(
+    'CN stats privacy UI defaults, opt-in, opt-out and preview through real IPC',
+    async () => {
+      await evaluate(main, "document.querySelector('[role=tab][aria-label=助手设置]').click()")
+      await waitFor(main, "document.body.innerText.includes('助手设置中心')")
+      const selector = "[role=switch][aria-label='匿名贡献我的海斗对局统计']"
+      await evaluate(
+        main,
+        `(() => {
       const labels = ['常规与系统', '原位 HUD', '快捷键与识屏', '数据与隐私', '诊断与更新']
       const buttons = Array.from(document.querySelectorAll('aside button'))
       for (const label of labels) {
@@ -246,71 +248,73 @@ async function run(): Promise<void> {
       if (!dataButton || dataButton.disabled) throw new Error('Settings sidebar button disabled: 数据与隐私')
       dataButton.click()
     })()`
-    )
-    const switchIdle = `(() => {
+      )
+      const switchIdle = `(() => {
       const el = document.querySelector(${JSON.stringify(selector)})
       return Boolean(el) && el.getAttribute('aria-disabled') !== 'true' && !el.hasAttribute('data-disabled')
     })()`
-    const previewButton =
-      "Array.from(document.querySelectorAll('button')).find(btn=>btn.textContent.includes('预览最近一条脱敏 JSON'))"
-    await waitFor(main, `document.querySelector(${JSON.stringify(selector)})`)
-    assert.equal(
+      const previewButton =
+        "Array.from(document.querySelectorAll('button')).find(btn=>btn.textContent.includes('预览最近一条脱敏 JSON'))"
+      await waitFor(main, `document.querySelector(${JSON.stringify(selector)})`)
+      assert.equal(
+        await evaluate(
+          main,
+          `document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-checked')`
+        ),
+        'false'
+      )
+      assert.equal(
+        await evaluate(
+          main,
+          "document.querySelector('[role=switch][aria-label=使用国服海斗众包统计增强]').getAttribute('aria-checked')"
+        ),
+        'true'
+      )
+      assert.equal(runtime.currentPrefs.enableAutomaticDiagnostics, false)
+      await waitFor(main, switchIdle)
+      await evaluate(main, `document.querySelector(${JSON.stringify(selector)}).click()`)
+      await waitFor(
+        main,
+        `document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-checked') === 'true'`
+      )
+      assert.equal(runtime.currentPrefs.enableCnStatsContribution, true)
+      assert.equal(runtime.currentPrefs.schemaVersion, CURRENT_CONFIG_SCHEMA_VERSION)
+      await waitFor(main, switchIdle)
+      await evaluate(main, `document.querySelector(${JSON.stringify(selector)}).click()`)
+      await waitFor(
+        main,
+        `document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-checked') === 'false'`
+      )
+      assert.equal(runtime.currentPrefs.enableCnStatsContribution, false)
+      await waitFor(
+        main,
+        `${switchIdle} && (() => { const btn = ${previewButton}; return Boolean(btn) && !btn.disabled })()`
+      )
+      await evaluate(main, `(${previewButton}).click()`)
+      await waitFor(main, 'document.querySelector(\'[aria-label="脱敏上传 JSON"]\')')
+      assert.equal(
+        await evaluate<boolean>(main, "document.body.innerText.includes('关闭贡献并清理本地记录')"),
+        false
+      )
+      assert.equal(
+        await evaluate<boolean>(main, "document.body.innerText.includes('录屏/直播隐私隐藏')"),
+        false
+      )
+      main.showInactive()
       await evaluate(
         main,
-        `document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-checked')`
-      ),
-      'true'
-    )
-    assert.equal(
+        `document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center'})`
+      )
       await evaluate(
         main,
-        "document.querySelector('[role=switch][aria-label=使用国服海斗众包统计增强]').getAttribute('aria-checked')"
-      ),
-      'true'
-    )
-    await waitFor(main, switchIdle)
-    await evaluate(main, `document.querySelector(${JSON.stringify(selector)}).click()`)
-    await waitFor(
-      main,
-      `document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-checked') === 'false'`
-    )
-    assert.equal(runtime.currentPrefs.enableCnStatsContribution, false)
-    assert.equal(runtime.currentPrefs.schemaVersion, CURRENT_CONFIG_SCHEMA_VERSION)
-    await waitFor(main, switchIdle)
-    await evaluate(main, `document.querySelector(${JSON.stringify(selector)}).click()`)
-    await waitFor(
-      main,
-      `document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-checked') === 'true'`
-    )
-    assert.equal(runtime.currentPrefs.enableCnStatsContribution, true)
-    await waitFor(
-      main,
-      `${switchIdle} && (() => { const btn = ${previewButton}; return Boolean(btn) && !btn.disabled })()`
-    )
-    await evaluate(main, `(${previewButton}).click()`)
-    await waitFor(main, 'document.querySelector(\'[aria-label="脱敏上传 JSON"]\')')
-    assert.equal(
-      await evaluate<boolean>(main, "document.body.innerText.includes('关闭贡献并清理本地记录')"),
-      false
-    )
-    assert.equal(
-      await evaluate<boolean>(main, "document.body.innerText.includes('录屏/直播隐私隐藏')"),
-      false
-    )
-    main.showInactive()
-    await evaluate(
-      main,
-      `document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center'})`
-    )
-    await evaluate(
-      main,
-      'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'
-    )
-    await writeFile(
-      join(reportDir, 'cn-stats-privacy.png'),
-      (await main.webContents.capturePage()).toPNG()
-    )
-  })
+        'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'
+      )
+      await writeFile(
+        join(reportDir, 'cn-stats-privacy.png'),
+        (await main.webContents.capturePage()).toPNG()
+      )
+    }
+  )
   await check('Koffi native module and platform bindings', () => {
     assert.ok(loadKoffiSafe(), 'Koffi could not load in this Electron runtime')
     if (process.platform === 'win32') assert.ok(getWin32(), 'Win32 function binding failed')

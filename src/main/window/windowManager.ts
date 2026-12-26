@@ -1,3 +1,4 @@
+import { APP_NAME } from '@shared/appBrand'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { app, BrowserWindow, screen, shell } from 'electron'
@@ -104,7 +105,7 @@ export function createMainWindow(): void {
     minHeight: 660,
     backgroundColor: '#070B12',
     icon: resolveIconPath(),
-    title: 'HexBuddy',
+    title: APP_NAME,
     frame: isMac,
     titleBarStyle: isMac ? 'hiddenInset' : undefined,
     autoHideMenuBar: true,
@@ -285,7 +286,7 @@ export function toggleSpatialHud(forceShow?: boolean, userInitiated = false): bo
     skipTaskbar: true,
     hasShadow: false,
     backgroundColor: '#00000000',
-    title: 'HexBuddy Spatial HUD',
+    title: `${APP_NAME} Spatial HUD`,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,

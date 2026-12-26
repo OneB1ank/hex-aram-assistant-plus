@@ -1,3 +1,4 @@
+import { APP_NAME } from '@shared/appBrand'
 import { existsSync } from 'node:fs'
 import { appendFile, mkdir, readFile, rename, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -137,7 +138,7 @@ export async function buildDiagnosticSummary(extra: DiagnosticExtra): Promise<Di
   const memMb = Math.round(process.memoryUsage().rss / 1024 / 1024)
   const pickPerceptionStats = getPickPerceptionStats()
   const reportLines = [
-    `=== HexBuddy 运行环境诊断摘要 ===`,
+    `=== ${APP_NAME} 运行环境诊断摘要 ===`,
     `版本: v${typeof app?.getVersion === 'function' ? app.getVersion() : packageJson.version} (${
       process.env.PORTABLE_EXECUTABLE_FILE ? 'Portable便携版' : 'Setup安装版/开发版'
     })`,

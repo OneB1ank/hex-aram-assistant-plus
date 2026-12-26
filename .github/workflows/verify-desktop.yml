@@ -2,8 +2,9 @@ name: Verify Windows desktop (no release)
 
 on:
   pull_request:
+    branches: [plus]
   push:
-    branches: [main]
+    branches: [plus]
   workflow_dispatch:
 
 permissions:
@@ -80,7 +81,7 @@ jobs:
       - name: Keep Windows candidate installers for real-game acceptance
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: HexBuddy-Windows-Candidate
+          name: HexBuddyPlus-Windows-Candidate
           path: |
             release/*-Setup-*.exe
             release/*-Portable-*.exe

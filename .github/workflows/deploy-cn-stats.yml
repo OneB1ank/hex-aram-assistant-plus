@@ -1,13 +1,6 @@
 name: Deploy CN stats service
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'server/cn-stats/**'
-      - 'site/**'
-      - 'scripts/hexbuddy-cn-stats-deploy-dispatch.sh'
-      - '.github/workflows/deploy-cn-stats.yml'
   workflow_dispatch:
 
 permissions:
@@ -19,6 +12,7 @@ concurrency:
 
 jobs:
   verify:
+    if: github.ref == 'refs/heads/plus' && vars.PLUS_ENABLE_CN_STATS_DEPLOY == 'true'
     name: Verify isolated service on Windows
     runs-on: windows-latest
     timeout-minutes: 15
@@ -49,7 +43,7 @@ jobs:
 
   deploy:
     name: Deploy verified service
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/plus' && vars.PLUS_ENABLE_CN_STATS_DEPLOY == 'true'
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -60,7 +54,7 @@ jobs:
       - name: Deploy over pinned SSH
         shell: bash
         env:
-          CN_STATS_SSH_HOST: 23.94.70.75
+          CN_STATS_SSH_HOST: ${{ vars.PLUS_CN_STATS_HOST }}
           CN_STATS_SSH_USER: hexbuddy-cn-deploy
           CN_STATS_SSH_KEY: ${{ secrets.CN_STATS_SSH_KEY }}
           CN_STATS_SSH_KNOWN_HOSTS: ${{ secrets.CN_STATS_SSH_KNOWN_HOSTS }}
@@ -78,7 +72,7 @@ jobs:
             printf 'CN stats deployment failed; missing required repository secrets: %s.\n' "${missing[*]}" | tee -a "$GITHUB_STEP_SUMMARY" >&2
             exit 1
           fi
-          [[ "${CN_STATS_DEPLOY_MODE:-}" == systemd && "${CN_STATS_SSH_HOST:-}" == 23.94.70.75 ]]
+          [[ "${CN_STATS_DEPLOY_MODE:-}" == systemd && -n "${CN_STATS_SSH_HOST:-}" ]]
           [[ "${CN_STATS_SSH_USER:-}" == hexbuddy-cn-deploy ]]
           [[ "${CN_STATS_DEPLOY_PATH:-}" == /opt/hexbuddy-cn-stats ]]
           [[ "${CN_STATS_SITE_PATH:-}" == /srv/hexbuddy/site ]]

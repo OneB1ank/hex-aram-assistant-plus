@@ -39,7 +39,7 @@ const LEAGUE_OR_APP_EXE_NAMES = new Set([
   'leagueclientux.exe',
   'leagueclientuxrender.exe',
   'leagueclient.exe',
-  'hexbuddy.exe'
+  'hexbuddyplus.exe'
 ])
 
 const TRANSIENT_OVERLAY_EXE_NAMES = new Set([

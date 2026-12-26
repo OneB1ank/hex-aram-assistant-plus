@@ -97,8 +97,8 @@ function render(
 
 describe('standalone site security and contract rendering', () => {
   it('discloses default anonymous contribution consistently with opt-out and preview', () => {
-    expect(html).not.toContain('默认关闭')
-    expect(html.match(/默认开启纯匿名(?:海斗)?统计/g)).toHaveLength(2)
+    expect(html).not.toContain('默认开启纯匿名')
+    expect(html.match(/匿名对局贡献默认关闭/g)).toHaveLength(2)
     expect(html).toContain('预览脱敏 JSON')
     expect(html).toContain('随时关闭贡献')
     expect(html).not.toContain('清理重置')
@@ -115,8 +115,8 @@ describe('standalone site security and contract rendering', () => {
       '聊天记录'
     ])
       expect(html).toContain(field)
-    expect(html).toContain('新安装与旧版配置升级均会一次性开启')
-    expect(html).toContain('手动关闭会持续保留')
+    expect(html).toContain('新安装与旧版配置升级均默认关闭')
+    expect(html).toContain('手动选择会持续保留')
     expect(html).toContain('关闭贡献仍可只读使用聚合数据')
     expect(html).toContain('不保留访客访问日志')
   })

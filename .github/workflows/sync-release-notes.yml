@@ -1,10 +1,10 @@
 name: Sync Release Notes from CHANGELOG
 
 # Keeps every published GitHub Release body in sync with its CHANGELOG.md section,
-# so editing CHANGELOG.md on main also fixes the notes of already-published releases.
+# so editing CHANGELOG.md on plus also fixes the notes of already-published releases.
 on:
   push:
-    branches: [main]
+    branches: [plus]
     paths: [CHANGELOG.md, scripts/extract-changelog.mjs]
   workflow_dispatch:
 
@@ -17,6 +17,9 @@ concurrency:
 
 jobs:
   sync:
+    if: github.ref == 'refs/heads/plus'
+    env:
+      GH_REPO: ${{ github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -32,17 +35,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName' > published-tags.txt
+          node scripts/extract-changelog.mjs --list > changelog-tags.txt
           while IFS= read -r tag; do
-            [ -z "$tag" ] && continue
-            err_out=$(gh release view "$tag" 2>&1 >/dev/null) && status=0 || status=$?
-            if [ "$status" -eq 0 ]; then
-              node scripts/extract-changelog.mjs "$tag" "notes-$tag.md" --release
-              gh release edit "$tag" --notes-file "notes-$tag.md"
-              echo "Synced $tag"
-            elif echo "$err_out" | grep -qi "release not found\|404"; then
-              echo "Skip $tag (no published release yet)"
-            else
-              echo "Failed querying release $tag: $err_out" >&2
-              exit 1
-            fi
-          done < <(node scripts/extract-changelog.mjs --list)
+            grep -Fxq -- "$tag" published-tags.txt || continue
+            node scripts/extract-changelog.mjs "$tag" "notes-$tag.md" --release
+            gh release edit "$tag" --notes-file "notes-$tag.md"
+          done < changelog-tags.txt

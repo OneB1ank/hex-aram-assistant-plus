@@ -346,7 +346,8 @@ export const AboutDiagnosticsSection: React.FC<AboutDiagnosticsSectionProps> = (
 
                   {updateState.phase === 'downloaded' && updateState.isPortable && (
                     <p className="text-2xs text-muted-foreground">
-                      SHA-256 校验已通过。请打开新版本目录，关闭当前 HexBuddy 后手动替换旧版文件。
+                      SHA-256 校验已通过。请打开新版本目录，关闭当前 HexBuddy Plus
+                      后手动替换旧版文件。
                     </p>
                   )}
 

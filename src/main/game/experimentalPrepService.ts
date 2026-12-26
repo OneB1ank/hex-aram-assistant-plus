@@ -14,7 +14,7 @@ import {
   type ExperimentalWriteTransport
 } from './lcuExperimentalWrite'
 
-export const HEXBUDDY_ITEM_SET_UID_PREFIX = 'hexbuddy-aram-mayhem-'
+export const HEXBUDDY_ITEM_SET_UID_PREFIX = 'hexbuddyplus-aram-mayhem-'
 
 export const SUMMONER_SPELL_NAMES: Record<number, string> = {
   1: '净化',
@@ -116,7 +116,7 @@ function makeBlock(title: string, itemIds: string[]): LcuItemSetBlock | null {
 
 /**
  * Builds Presentation-A multi-archetype independent LCU Item Sets for the given hero.
- * Each distinct playstyle becomes its own clean item set under the `hexbuddy-aram-mayhem-*` UID namespace.
+ * Each distinct playstyle becomes its own clean item set under the `hexbuddyplus-aram-mayhem-*` UID namespace.
  */
 export function buildHeroItemSetPayloads(bundle: SeedBundle, heroId: string): LcuItemSetEntry[] {
   const hero = bundle.heroes[heroId]
@@ -162,7 +162,7 @@ export function buildHeroItemSetPayloads(bundle: SeedBundle, heroId: string): Lc
     return [
       {
         uid: `${HEXBUDDY_ITEM_SET_UID_PREFIX}${index}`,
-        title: `HexBuddy · ${draft.title}${suffix}`,
+        title: `HexBuddy Plus · ${draft.title}${suffix}`,
         type: 'custom',
         map: 'any',
         mode: 'any',
@@ -346,7 +346,7 @@ export async function clearHexBuddyItemSetsFromClient(params: {
   const { envelope, removedCount } = mergeHeroItemSets(existing, [], false)
   if (removedCount === 0) {
     logDiag('EXP-ITEMS', 'clear removed=0 ok=true')
-    return { ok: true, message: '客户端中当前没有 HexBuddy 写入的商店方案' }
+    return { ok: true, message: '客户端中当前没有 HexBuddy Plus 写入的商店方案' }
   }
   const res = await lcuExperimentalWrite({
     creds,
@@ -359,6 +359,6 @@ export async function clearHexBuddyItemSetsFromClient(params: {
   })
   logDiag('EXP-ITEMS', `clear removed=${removedCount} ok=${res.ok}`)
   return res.ok
-    ? { ok: true, message: `已清除 ${removedCount} 套 HexBuddy 商店出装方案` }
+    ? { ok: true, message: `已清除 ${removedCount} 套 HexBuddy Plus 商店出装方案` }
     : { ok: false, code: res.errorCode, message: res.errorMessage ?? '清除商店方案失败' }
 }

@@ -151,10 +151,10 @@ export const SETTINGS_TOUR_STEPS: readonly SettingsTourStep[] = [
     badge: '数据 2/2',
     badgeVariant: 'default',
     whatItDoes: [
-      '对局结束后异步上传脱敏胜率样本（英雄、海克斯、出装、胜负），持续校准国服推荐准确度。',
+      '主动开启后，对局结束时上传脱敏胜率样本（英雄、海克斯、出装、胜负），持续校准国服推荐准确度。',
       '绝不采集账号名、好友或聊天记录，对局进行中绝不发网络请求。'
     ],
-    recommendation: '保持默认开启即可反哺社区数据；介意上传也可随时关闭或一键清除本地记录。'
+    recommendation: '匿名贡献默认关闭。只想看国服统计，保持只读增强开启即可。'
   },
   {
     section: 'experimental',
@@ -229,10 +229,10 @@ export const SETTINGS_TOUR_STEPS: readonly SettingsTourStep[] = [
     badge: '排障 2/2',
     badgeVariant: 'outline',
     whatItDoes: [
-      '默认开启「自动公开报告严重故障」（可随时关闭），遇到崩溃或严重异常会自动脱敏上报帮助快速修复。',
+      '自动报告默认关闭。开启后会将脱敏故障信息公开提交给上游项目。',
       '偶发漏识某个海克斯（忘了名字也没关系）或 HUD 错位时，也可预览脱敏内容后手动提交公开反馈。'
     ],
-    recommendation: '保持自动诊断默认开启有助于第一时间定位闪退/漏识，介意公开上报也可随时关闭。'
+    recommendation: 'Plus 的问题请使用「反馈问题」入口提交到独立仓库。'
   }
 ]
 

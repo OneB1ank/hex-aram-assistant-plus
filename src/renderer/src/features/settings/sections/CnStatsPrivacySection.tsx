@@ -53,10 +53,10 @@ export const CnStatsPrivacySection: React.FC<Props> = ({ prefs, onPatchPref, onN
       <CardHeader>
         <CardTitle>国服众包统计与隐私</CardTitle>
         <CardDescription>
-          本机游戏交互始终纯只读；
-          {prefs.enableCnStatsContribution === false
-            ? '已关闭匿名对局贡献。'
-            : '默认开启纯匿名对局统计（不含个人身份），可随时关闭。'}
+          只读统计和匿名贡献可分别设置。
+          {prefs.enableCnStatsContribution !== true
+            ? '已关闭匿名对局贡献。开启后将向所配置的统计服务发送脱敏数据，默认服务由上游运营。'
+            : '已开启匿名对局贡献，可随时关闭。'}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4 text-xs">
@@ -79,9 +79,9 @@ export const CnStatsPrivacySection: React.FC<Props> = ({ prefs, onPatchPref, onN
         <label className="flex items-center justify-between gap-3">
           <span>
             匿名贡献我的海斗对局统计（
-            {prefs.enableCnStatsContribution === false
+            {prefs.enableCnStatsContribution !== true
               ? '当前关闭 · 可随时开启'
-              : '默认开启 · 可随时关闭'}
+              : '当前开启 · 可随时关闭'}
             ）
           </span>
           <Switch

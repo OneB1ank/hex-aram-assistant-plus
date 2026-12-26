@@ -1,3 +1,4 @@
+import { APP_NAME } from '@shared/appBrand'
 import type { ItemRecipe } from '@shared/seedExtensions'
 import React, { useEffect, useRef, useState } from 'react'
 import {
@@ -318,8 +319,8 @@ export const SettingsCenter: React.FC<SettingsCenterProps> = ({
             <div className="flex items-center justify-between gap-1 text-foreground font-medium">
               <span className="truncate">
                 {updateState?.currentVersion
-                  ? `HexBuddy v${updateState.currentVersion}`
-                  : 'HexBuddy'}
+                  ? `${APP_NAME} v${updateState.currentVersion}`
+                  : APP_NAME}
               </span>
               {isExperimentalWriteMasterActive(prefs.experimentalClientWrite) ? (
                 <Badge variant="amber">实验性写入已开</Badge>

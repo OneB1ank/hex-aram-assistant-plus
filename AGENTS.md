@@ -1,4 +1,4 @@
-# HexBuddy 开发与提交规范（AI Agent / 开发者强制守则）
+# HexBuddy Plus 开发与提交规范（AI Agent / 开发者强制守则）
 
 本产品仅面向 **Windows（`win32`）** 端游玩家交付（`.exe` 安装版与便携版）。所有本地验证、提交前门禁与 GitHub Actions 校验均**只以 Windows 为目标平台**，严禁因 macOS 本地通过而把 Windows 缺陷带入主干或发版标签。
 
@@ -35,8 +35,8 @@
 
 ## 3. 发版两步门禁（禁止未验先打 Tag）
 
-1. **第一步（先推 `main` 验 Windows CI）**：将代码变更（或准备提交）推送到 `main`，等待 `Verify Windows desktop (no release)`（`windows-latest`，覆盖 `pnpm check`、`pnpm audit:deps`、`pnpm build`、`pnpm test:native`、`electron-builder --win`、`pnpm test:package`、`pnpm test:install`）**全部绿灯通过**。
-2. **第二步（再发 `vX.Y.Z` 标签）**：确认 `main` 上 Windows CI 全绿后，再更新 `package.json` 版本号与 `CHANGELOG.md` 对应章节，提交并推送 `vX.Y.Z` 标签触发 `Build Windows (.exe)` 正式打包与 GitHub Release 发布。
+1. **第一步（先推 `plus` 验 Windows CI）**：将代码变更（或准备提交）推送到 `plus`，等待 `Verify Windows desktop (no release)`（`windows-latest`，覆盖 `pnpm check`、`pnpm audit:deps`、`pnpm build`、`pnpm test:native`、`electron-builder --win`、`pnpm test:package`、`pnpm test:install`）**全部绿灯通过**。
+2. **第二步（再发 `vX.Y.Z` 标签）**：确认 `plus` 上 Windows CI 全绿后，再更新 `package.json` 版本号与 `CHANGELOG.md` 对应章节，提交并推送版本变更至 `plus`，等该提交的 Windows CI 全绿后再推送同一提交的 `vX.Y.Z` 标签触发 `Build Windows (.exe)` 正式打包与 GitHub Release 发布。
 3. **禁止在同一轮把未经 Windows CI 验证的新功能代码与 `v*` 发布标签一并直接推送**。
 
 模块按单一职责与可读性自然拆分，不设机械行数硬上限；严禁为了凑行数挤压多条语句到同一行或过度切碎高内聚代码。更多架构分层、合规只读红线与发布说明格式，见 [CONTRIBUTING.md](./CONTRIBUTING.md)。

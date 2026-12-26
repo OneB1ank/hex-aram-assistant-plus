@@ -1,3 +1,4 @@
+import { APP_NAME } from '@shared/appBrand'
 import { existsSync } from 'node:fs'
 import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -106,8 +107,8 @@ export function registerSystemAndPrefsIpc(): void {
 
   ipcMain.handle('prefs:export-config', async () => {
     const opts = {
-      title: '导出 HexBuddy 偏好与设置备份',
-      defaultPath: `hexbuddy-config-${new Date().toISOString().slice(0, 10)}.json`,
+      title: `导出 ${APP_NAME} 偏好与设置备份`,
+      defaultPath: `hexbuddyplus-config-${new Date().toISOString().slice(0, 10)}.json`,
       filters: [{ name: 'JSON 配置文件', extensions: ['json'] }]
     }
     const owner =
@@ -131,7 +132,7 @@ export function registerSystemAndPrefsIpc(): void {
 
   ipcMain.handle('prefs:import-config', async () => {
     const opts = {
-      title: '导入 HexBuddy 偏好与设置备份',
+      title: `导入 ${APP_NAME} 偏好与设置备份`,
       properties: ['openFile' as const],
       filters: [{ name: 'JSON 配置文件', extensions: ['json'] }]
     }
@@ -313,7 +314,7 @@ export function registerSystemAndPrefsIpc(): void {
     try {
       const options = {
         title: '导出脱敏诊断包',
-        defaultPath: `hexbuddy-diagnostics-${new Date().toISOString().slice(0, 10)}.json`,
+        defaultPath: `hexbuddyplus-diagnostics-${new Date().toISOString().slice(0, 10)}.json`,
         filters: [{ name: 'JSON 诊断文件', extensions: ['json'] }]
       }
       const owner =

@@ -34,14 +34,14 @@ describe('stable champ select and single-starter presentation', () => {
     ])
     expect(reconcileBenchSuggestions(previous, [])).toEqual([])
   })
-  it('migrates the legacy invalid endpoint and defaults contribution on while respecting an explicit opt-out', () => {
-    expect(DEFAULT_USER_PREFERENCES.enableCnStatsContribution).toBe(true)
+  it('migrates the legacy invalid endpoint and defaults contribution off while respecting an explicit opt-out', () => {
+    expect(DEFAULT_USER_PREFERENCES.enableCnStatsContribution).toBe(false)
     expect(
       sanitizeUserPreferences({ cnStatsEndpoint: 'https://cn-stats.hexbuddy.invalid' })
-    ).toMatchObject({ cnStatsEndpoint: 'https://hex.vectio.cc', enableCnStatsContribution: true })
+    ).toMatchObject({ cnStatsEndpoint: 'https://hex.vectio.cc', enableCnStatsContribution: false })
     expect(sanitizeUserPreferences({ cnStatsEndpoint: 'https://hex.000328.xyz' })).toMatchObject({
       cnStatsEndpoint: 'https://hex.vectio.cc',
-      enableCnStatsContribution: true
+      enableCnStatsContribution: false
     })
     expect(
       sanitizeUserPreferences({ cnStatsEndpoint: 'https://hex.000328.xyz/' }).cnStatsEndpoint

@@ -63,9 +63,9 @@ const RELEASE_FOOTER = `
 ### 📥 下载说明
 - **安装版（推荐）**：\`HexBuddyPlus-Setup-{ver}.exe\`，支持自定义安装路径与桌面快捷方式。
 - **免安装便携版**：\`HexBuddyPlus-Portable-{ver}.exe\`，单文件双击即用。
-- 可在「助手设置 → 诊断与关于」选择正式版或预发布版更新渠道；首次从 1.0.9 或更早版本体验预发布版，请手动下载安装。切回正式版不会自动降级。
+- 可在「助手设置 → 诊断与关于」选择正式版或预发布版更新渠道；首次使用 Plus 请从本仓库下载安装。切回正式版不会自动降级。
 
-> 本工具默认 100% 纯只读，不读写游戏内存、不注入、不修改任何游戏目录文件；实验性客户端交互功能默认关闭并由玩家自行知情开启。完整历史见 [CHANGELOG.md](https://github.com/OneB1ank/hex-aram-assistant-plus/blob/main/CHANGELOG.md)。`
+> 本工具默认 100% 纯只读，不读写游戏内存、不注入、不修改任何游戏目录文件；实验性客户端交互功能默认关闭并由玩家自行知情开启。完整历史见 [CHANGELOG.md](https://github.com/OneB1ank/hex-aram-assistant-plus/blob/plus/CHANGELOG.md)。`
 
 /** Returns every released version tag (e.g. `v0.4.0`) that has its own section in CHANGELOG.md. */
 export function listChangelogVersions(changelogText) {

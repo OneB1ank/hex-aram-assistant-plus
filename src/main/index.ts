@@ -1,3 +1,4 @@
+import { APP_NAME } from '@shared/appBrand'
 import { app, Menu, powerMonitor, session } from 'electron'
 import { ReadOnlyLcuWatcher } from './game/lcuWatcher'
 import { ReadOnlyLiveWatcher } from './game/liveWatcher'
@@ -71,14 +72,14 @@ process.on('uncaughtException', (err) => {
   const msg = err instanceof Error ? err.stack || err.message : String(err)
   logDiag('FATAL-GUARD', `uncaughtException: ${msg.slice(0, 500)}`)
   diagnosticReports.capture('uncaught-exception', err)
-  console.error('[HexBuddy] Uncaught exception guarded:', err)
+  console.error(`[${APP_NAME}] Uncaught exception guarded:`, err)
 })
 
 process.on('unhandledRejection', (reason) => {
   const msg = reason instanceof Error ? reason.stack || reason.message : String(reason)
   logDiag('FATAL-GUARD', `unhandledRejection: ${msg.slice(0, 500)}`)
   diagnosticReports.capture('unhandled-rejection', reason)
-  console.error('[HexBuddy] Unhandled rejection guarded:', reason)
+  console.error(`[${APP_NAME}] Unhandled rejection guarded:`, reason)
 })
 
 function markCleanProcessExit(triggerQuit = false): void {
@@ -147,7 +148,7 @@ if (!gotSingleInstanceLock) {
     })
 
     const startedHidden = process.argv.includes('--hidden')
-    logDiag('BOOT', `HexBuddy v${app.getVersion()} ready (hidden=${startedHidden})`)
+    logDiag('BOOT', `${APP_NAME} v${app.getVersion()} ready (hidden=${startedHidden})`)
     if (!startedHidden) {
       createMainWindow()
     }

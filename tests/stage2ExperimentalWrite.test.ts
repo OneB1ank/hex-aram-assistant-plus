@@ -122,13 +122,15 @@ describe('Stage 2: L1 Recommended spells & multi-archetype item sets (Presentati
       timestamp: 100,
       itemSets: [
         { uid: 'wegame-recommended-1', title: 'WeGame 推荐出装', sortrank: 0 },
-        { uid: `${HEXBUDDY_ITEM_SET_UID_PREFIX}0`, title: '旧 HexBuddy 方案', sortrank: 1 },
+        { uid: `${HEXBUDDY_ITEM_SET_UID_PREFIX}0`, title: '旧 Plus 方案', sortrank: 1 },
+        { uid: 'hexbuddy-aram-mayhem-0', title: '原版方案', sortrank: 3 },
         { uid: 'player-custom-1', title: '我的自定义方案', sortrank: 2 }
       ]
     }
 
     const focused = mergeHeroItemSets(existing, heroSets, true)
     expect(focused.removedCount).toBe(1)
+    expect(focused.envelope.itemSets.map((s) => s.uid)).toContain('hexbuddy-aram-mayhem-0')
     expect(focused.envelope.itemSets[0].uid).toBe(`${HEXBUDDY_ITEM_SET_UID_PREFIX}0`)
     expect(focused.envelope.itemSets.map((s) => s.uid)).toContain('wegame-recommended-1')
     expect(focused.envelope.itemSets.map((s) => s.uid)).toContain('player-custom-1')
@@ -173,6 +175,7 @@ describe('Stage 2: L1 Recommended spells & multi-archetype item sets (Presentati
     const clearedBody = writes[1].body as { itemSets: Array<{ uid: string }> }
     expect(clearedBody.itemSets.map((s) => s.uid)).toEqual([
       'wegame-recommended-1',
+      'hexbuddy-aram-mayhem-0',
       'player-custom-1'
     ])
   })

@@ -113,16 +113,16 @@ afterEach(() => {
 })
 
 describe('diagnostic report settings UI', () => {
-  it('enables automatic public reports by default and allows opting out independently from manual consent', async () => {
+  it('keeps automatic reports off until independently enabled', async () => {
     const view = mount()
     const tree = await view.flush()
     const automatic = findTreeElement(
       tree,
       (node) => node.props['aria-label'] === '自动公开报告严重故障'
     )
-    expect(automatic.props.checked).toBe(true)
+    expect(automatic.props.checked).toBe(false)
     for (const disclosure of [
-      '项目服务器',
+      '上游服务器',
       '公开 GitHub Issue',
       '无需 GitHub 账号',
       '下次启动',
@@ -139,10 +139,10 @@ describe('diagnostic report settings UI', () => {
     expect(treeText(tree)).toContain('下一步：预览脱敏内容')
     expect(treeText(tree)).not.toContain('公开提交反馈')
     const toggle = automatic.props.onCheckedChange as (checked: boolean) => void
-    toggle(false)
+    toggle(true)
     await view.flush()
     expect(view.props.onPatchPref).toHaveBeenCalledExactlyOnceWith({
-      enableAutomaticDiagnostics: false
+      enableAutomaticDiagnostics: true
     })
     expect(view.api.previewDiagnosticReport).not.toHaveBeenCalled()
     expect(view.api.submitDiagnosticReport).not.toHaveBeenCalled()
@@ -155,8 +155,8 @@ describe('diagnostic report settings UI', () => {
     const view = mount()
     let tree: ReactNode = await view.flush()
     for (const text of [
-      '默认开启严重故障自动脱敏报告',
-      '公开可见',
+      '自动报告默认关闭',
+      '上游仓库创建公开的',
       '所有人都能查看',
       '不能撤回',
       '不会发送',

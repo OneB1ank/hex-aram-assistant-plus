@@ -10,7 +10,7 @@ import { DEFAULT_CN_STATS_ENDPOINT, parseCnStatsEndpoint } from './cnStatsEndpoi
 import { DEFAULT_EXPERIMENTAL_CLIENT_WRITE } from './experimentalTypes'
 import type { ExperimentalClientWritePreferences } from './experimentalTypes'
 
-export const CURRENT_CONFIG_SCHEMA_VERSION = 9
+export const CURRENT_CONFIG_SCHEMA_VERSION = 10
 
 const VALID_OPACITY = new Set<OverlayOpacityMode>(['solid', 'glass', 'clear'])
 const VALID_DENSITY = new Set<HudDensityMode>(['detailed', 'compact'])
@@ -32,9 +32,9 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   enableFountainStrip: true,
   autoSyncDataOnBoot: true,
   updateChannel: 'stable',
-  enableCnStatsContribution: true,
+  enableCnStatsContribution: false,
   enableCnStatsOverlay: true,
-  enableAutomaticDiagnostics: true,
+  enableAutomaticDiagnostics: false,
   cnStatsEndpoint: DEFAULT_CN_STATS_ENDPOINT,
   ocrEngineMode: 'auto',
   onboardingDismissed: false,
@@ -221,12 +221,10 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
     autoSyncDataOnBoot: asBool(src.autoSyncDataOnBoot, DEFAULT_USER_PREFERENCES.autoSyncDataOnBoot),
     updateChannel: src.updateChannel === 'prerelease' ? 'prerelease' : 'stable',
     enableCnStatsContribution:
-      rawSchemaVersion > 0 && rawSchemaVersion < 4
-        ? true
-        : asBool(src.enableCnStatsContribution, true),
+      rawSchemaVersion === CURRENT_CONFIG_SCHEMA_VERSION && src.enableCnStatsContribution === true,
     enableCnStatsOverlay: asBool(src.enableCnStatsOverlay, true),
     enableAutomaticDiagnostics:
-      rawSchemaVersion < 9 ? true : asBool(src.enableAutomaticDiagnostics, true),
+      rawSchemaVersion === CURRENT_CONFIG_SCHEMA_VERSION && src.enableAutomaticDiagnostics === true,
     cnStatsEndpoint: (() => {
       const parsed = parseCnStatsEndpoint(src.cnStatsEndpoint, true)
       return parsed && !LEGACY_CN_STATS_ENDPOINTS.has(parsed) ? parsed : DEFAULT_CN_STATS_ENDPOINT

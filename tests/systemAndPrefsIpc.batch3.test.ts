@@ -265,7 +265,7 @@ it('exports only the sanitized bundle to the user-selected Windows path', async 
   )
   expect(mocks.saveDialog).toHaveBeenCalledWith(
     expect.objectContaining({
-      defaultPath: expect.stringMatching(/^hexbuddy-diagnostics-\d{4}-\d{2}-\d{2}\.json$/)
+      defaultPath: expect.stringMatching(/^hexbuddyplus-diagnostics-\d{4}-\d{2}-\d{2}\.json$/)
     })
   )
   expect(mocks.bundle).toHaveBeenCalledWith(

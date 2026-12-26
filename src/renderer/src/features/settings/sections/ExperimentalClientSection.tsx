@@ -478,7 +478,7 @@ export const ExperimentalClientSection: React.FC<ExperimentalClientSectionProps>
                   <Badge variant="emerald">与 WeGame 并存</Badge>
                 </div>
                 <p className="text-2xs text-muted-foreground mt-1">
-                  按主/副流派写入多套独立装备页；仅操作 HexBuddy 专属 UID，绝不覆盖 WeGame
+                  按主/副流派写入多套独立装备页；仅操作 HexBuddy Plus 专属 UID，绝不覆盖 WeGame
                   或自建方案
                 </p>
               </div>
@@ -518,7 +518,7 @@ export const ExperimentalClientSection: React.FC<ExperimentalClientSectionProps>
                       </p>
                     </div>
                     <Switch
-                      aria-label="将 HexBuddy 主流派设为商店默认聚焦"
+                      aria-label="将 HexBuddy Plus 主流派设为商店默认聚焦"
                       disabled={!masterActive}
                       checked={exp.focusItemSetByDefault}
                       onCheckedChange={(checked) => patchExp({ focusItemSetByDefault: checked })}
@@ -529,10 +529,10 @@ export const ExperimentalClientSection: React.FC<ExperimentalClientSectionProps>
                 <div className="rounded-lg border border-white/[0.07] bg-[#08101e]/75 px-3 py-2.5 flex items-center justify-between gap-3 flex-wrap">
                   <div className="min-w-0">
                     <div className="text-xs font-medium text-foreground">
-                      清理客户端中的 HexBuddy 商店方案
+                      清理客户端中的 HexBuddy Plus 商店方案
                     </div>
                     <p className="text-2xs text-muted-foreground mt-0.5">
-                      只删除 HexBuddy 专属 UID 方案，不影响 WeGame 与你自己的出装方案
+                      只删除 HexBuddy Plus 专属 UID 方案，不影响 WeGame 与你自己的出装方案
                     </p>
                   </div>
                   <Button

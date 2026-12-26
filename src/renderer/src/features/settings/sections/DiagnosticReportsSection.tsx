@@ -34,8 +34,8 @@ export const DiagnosticReportsSection: React.FC<DiagnosticReportsSectionProps> =
       <CardHeader>
         <CardTitle>公开故障报告与问题反馈</CardTitle>
         <CardDescription>
-          默认开启严重故障自动脱敏报告（可随时关闭），也可随时提交手动反馈；两种方式均发送脱敏诊断并创建公开可见的
-          GitHub Issue。
+          自动报告默认关闭。此处的手动和自动报告均发往上游 HexBuddy 服务，会在上游仓库创建公开的
+          GitHub Issue。Plus 相关问题请使用「反馈问题」入口。
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4 text-xs">
@@ -49,7 +49,7 @@ export const DiagnosticReportsSection: React.FC<DiagnosticReportsSectionProps> =
               className="mt-2 space-y-1.5 text-muted-foreground leading-relaxed"
             >
               <p>
-                开启即同意将严重故障的脱敏诊断发送到项目服务器，并自动创建公开 GitHub Issue，无需
+                开启即同意将严重故障的脱敏诊断发送到上游服务器，并自动创建公开 GitHub Issue，无需
                 GitHub 账号。任何人都可查看和复制报告内容，脱敏不能保证消除所有隐私风险。
               </p>
               <p>

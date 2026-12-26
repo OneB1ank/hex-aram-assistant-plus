@@ -105,6 +105,7 @@ describe('Win32 transient foreground tolerance', () => {
     expect(findLeagueClientUxProcessInfo()?.pid).toBe(100)
   })
   it.each([
+    'HexBuddyPlus.exe',
     'textinputhost.exe',
     'ctfmon.exe',
     'shellexperiencehost.exe',

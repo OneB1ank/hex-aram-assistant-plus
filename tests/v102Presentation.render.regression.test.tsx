@@ -60,7 +60,7 @@ describe('first-run contribution transparency', () => {
         />
       )
       if (enabled) {
-        expect(html).toContain('默认开启纯匿名对局统计')
+        expect(html).toContain('已开启匿名对局贡献')
         for (const field of ['昵称', 'QQ', 'PUUID', 'Account ID', '原始对局 ID'])
           expect(html).toContain(field)
       } else {
